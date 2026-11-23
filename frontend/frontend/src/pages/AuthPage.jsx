@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { FluxiaMark } from "../components/SketchIcons";
+import { JotFlowLogo } from "../components/SketchIcons";
+import { CheckCircle2, ShieldCheck, ArrowRight, Server, Sparkles, UserCheck } from "lucide-react";
 
 export default function AuthPage() {
   const [mode, setMode] = useState("signin");
@@ -11,16 +12,22 @@ export default function AuthPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const { login, register, loginDemo } = useAuth();
+  const { login, register, loginDemo, backendStatus } = useAuth();
   const navigate = useNavigate();
 
   const routeByRole = (role) => {
-    navigate(role === "admin" ? "/admin" : "/home", { replace: true });
+    navigate(role === "admin" ? "/home" : "/home", { replace: true });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+
+    if (mode === "signup" && password.length < 8) {
+      setError("Password must be at least 8 characters (required by backend).");
+      return;
+    }
+
     setLoading(true);
     try {
       const loggedInUser =
@@ -29,62 +36,85 @@ export default function AuthPage() {
           : await register({ name, email, password });
       routeByRole(loggedInUser.role);
     } catch (err) {
-      setError(
+      const backendMessage =
         err.response?.data?.message ||
-        "Backend server is not running yet. Click 'Enter as User' or 'Enter as Admin' below to preview."
-      );
+        (err.code === "ERR_NETWORK"
+          ? "Spring Boot backend at :8080 is not running yet. Use the 'Instant Demo Preview' buttons below to test all workflows and features!"
+          : "Invalid email or password. Please check your credentials.");
+      setError(backendMessage);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleGoogleAuth = () => {
-    const baseUrl = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080/api";
-    window.location.href = `${baseUrl}/oauth2/authorization/google`;
-  };
-
   return (
-    <div className="min-h-screen bg-[#F6F6F6] flex flex-col justify-between px-4 py-8">
-      <div className="max-w-5xl w-full mx-auto flex items-center justify-between">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2.5 font-display font-bold text-lg tracking-tight text-[#111111]"
+    <div className="flex min-h-screen flex-col justify-between bg-slate-50 px-4 py-8">
+      {/* Top Brand Header */}
+      <div className="mx-auto flex w-full max-w-5xl items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <JotFlowLogo className="h-8 w-8 text-[#FF6100]" />
+          <div className="flex flex-col">
+            <span className="font-display text-lg font-bold tracking-tight text-[#0A1551]">
+              JotFlow
+            </span>
+            <span className="-mt-1 text-[10px] font-semibold tracking-wider text-[#FF6100] uppercase">
+              Workflow Manager
+            </span>
+          </div>
+        </div>
+
+        {/* Backend health status pill */}
+        <div
+          className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
+            backendStatus === "online"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-slate-200 bg-white text-slate-600 shadow-sm"
+          }`}
         >
-          <FluxiaMark className="w-7 h-7 text-[#111111]" />
-          <span>FLUXIA</span>
-        </Link>
-        <Link to="/" className="text-sm text-[#666666] hover:text-[#111111]">
-          ← Back to home
-        </Link>
+          <span
+            className={`h-2 w-2 rounded-full ${
+              backendStatus === "online" ? "bg-emerald-500 animate-pulse" : "bg-amber-400"
+            }`}
+          />
+          <Server className="h-3.5 w-3.5" />
+          <span>{backendStatus === "online" ? "Backend Online (8080)" : "Backend Preview Mode"}</span>
+        </div>
       </div>
 
-      <div className="w-full max-w-[420px] mx-auto my-auto">
-        <div className="rounded-2xl border border-[#E5E5E5] bg-white p-8">
-          <div className="mb-6">
-            <span className="eyebrow-pill mb-3">Let the Form Flow</span>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-[#111111]">
-              {mode === "signin" ? "Welcome back" : "Create your workspace"}
+      {/* Main Authentication Card */}
+      <div className="mx-auto my-auto w-full max-w-[420px]">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-8 shadow-xl shadow-slate-200/50">
+          {/* Header */}
+          <div className="mb-6 text-center">
+            <div className="mx-auto mb-3 inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-semibold text-[#FF6100]">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Streamline Your Approvals</span>
+            </div>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-[#0A1551]">
+              {mode === "signin" ? "Welcome to JotFlow" : "Create JotFlow Account"}
             </h1>
-            <p className="mt-1 text-sm text-[#666666]">
+            <p className="mt-1 text-xs text-slate-500">
               {mode === "signin"
-                ? "Sign in to manage forms, submissions, and approvals."
-                : "Start building forms and structured approval flows."}
+                ? "Sign in to manage forms, review submissions, and orchestrate approval flows."
+                : "Register to build structured multi-step approval workflows."}
             </p>
           </div>
 
-          <div className="grid grid-cols-2 rounded-lg bg-[#F6F6F6] p-1 border border-[#E5E5E5] mb-6">
+          {/* Mode Switcher Tabs */}
+          <div className="mb-6 grid grid-cols-2 rounded-lg border border-slate-200 bg-slate-50 p-1">
             <button
               type="button"
               onClick={() => {
                 setMode("signin");
                 setError("");
               }}
-              className={`rounded-md py-1.5 text-sm font-medium transition ${mode === "signin"
-                  ? "bg-white text-[#111111] border border-[#E5E5E5]"
-                  : "text-[#666666] hover:text-[#111111]"
-                }`}
+              className={`rounded-md py-1.5 text-xs font-semibold transition ${
+                mode === "signin"
+                  ? "border border-slate-200 bg-white text-[#0A1551] shadow-sm"
+                  : "text-slate-500 hover:text-slate-900"
+              }`}
             >
-              Sign in
+              Sign In
             </button>
             <button
               type="button"
@@ -92,41 +122,29 @@ export default function AuthPage() {
                 setMode("signup");
                 setError("");
               }}
-              className={`rounded-md py-1.5 text-sm font-medium transition ${mode === "signup"
-                  ? "bg-white text-[#111111] border border-[#E5E5E5]"
-                  : "text-[#666666] hover:text-[#111111]"
-                }`}
+              className={`rounded-md py-1.5 text-xs font-semibold transition ${
+                mode === "signup"
+                  ? "border border-slate-200 bg-white text-[#0A1551] shadow-sm"
+                  : "text-slate-500 hover:text-slate-900"
+              }`}
             >
-              Sign up
+              Sign Up
             </button>
           </div>
 
-          <button type="button" onClick={handleGoogleAuth} className="btn-secondary w-full mb-4">
-            <svg className="w-4 h-4" viewBox="0 0 24 24">
-              <path
-                fill="currentColor"
-                d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
-              />
-            </svg>
-            Continue with Google
-          </button>
-
-          <div className="relative my-5 flex items-center justify-center">
-            <div className="border-t border-[#E5E5E5] w-full" />
-            <span className="bg-white px-3 text-xs text-[#8E8E8E]">or with email</span>
-          </div>
-
+          {/* Error Notice */}
           {error && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+            <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
               {error}
             </div>
           )}
 
+          {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === "signup" && (
               <div>
-                <label className="block text-xs font-medium text-[#111111] mb-1.5">
-                  Full name
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Full Name
                 </label>
                 <input
                   type="text"
@@ -134,69 +152,94 @@ export default function AuthPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Rajat Mishra"
-                  className="w-full rounded-md border border-[#E5E5E5] bg-white px-3 py-2 text-sm text-[#111111] placeholder-[#8E8E8E] focus:border-[#161616] focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-[#FF6100] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#FF6100]"
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-medium text-[#111111] mb-1.5">
-                Email address
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Email Address
               </label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@mnnit.ac.in"
-                className="w-full rounded-md border border-[#E5E5E5] bg-white px-3 py-2 text-sm text-[#111111] placeholder-[#8E8E8E] focus:border-[#161616] focus:outline-none"
+                placeholder="rajat@mnnit.ac.in"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-[#FF6100] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#FF6100]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#111111] mb-1.5">
-                Password
-              </label>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="text-xs font-medium text-slate-700">
+                  Password
+                </label>
+                {mode === "signup" && (
+                  <span className="text-[10px] text-slate-400">Min 8 characters</span>
+                )}
+              </div>
               <input
                 type="password"
                 required
+                minLength={mode === "signup" ? 8 : 1}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full rounded-md border border-[#E5E5E5] bg-white px-3 py-2 text-sm text-[#111111] placeholder-[#8E8E8E] focus:border-[#161616] focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-[#FF6100] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#FF6100]"
               />
             </div>
 
-            <button type="submit" disabled={loading} className="btn-primary w-full">
-              {loading ? "Authenticating..." : mode === "signin" ? "Sign in" : "Create account"}
+            <button
+              type="submit"
+              disabled={loading}
+              className="btn-jotflow-primary w-full py-2.5 font-semibold"
+            >
+              {loading ? (
+                "Connecting to Server..."
+              ) : (
+                <span className="flex items-center justify-center gap-1.5">
+                  {mode === "signin" ? "Sign In to Workflows" : "Create Account"}
+                  <ArrowRight className="h-4 w-4" />
+                </span>
+              )}
             </button>
           </form>
 
-          <div className="mt-6 pt-5 border-t border-[#E5E5E5]">
-            <p className="text-[11px] font-medium text-[#666666] mb-2.5 text-center">
+          {/* Quick Demo Preview Section */}
+          <div className="mt-6 border-t border-slate-100 pt-5">
+            <p className="mb-2.5 text-center text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
               Quick Preview (Test Without Backend)
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => routeByRole(loginDemo("user").role)}
-                className="rounded-md border border-[#E5E5E5] bg-[#F6F6F6] py-1.5 text-xs font-medium text-[#111111] hover:bg-[#EAEAEA] transition"
+                onClick={() => routeByRole(loginDemo("admin").role)}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-2 text-xs font-semibold text-[#0A1551] shadow-sm transition hover:bg-slate-50 hover:border-slate-300"
               >
-                Enter as User
+                <ShieldCheck className="h-3.5 w-3.5 text-[#FF6100]" />
+                <span>Enter as Admin</span>
               </button>
               <button
                 type="button"
-                onClick={() => routeByRole(loginDemo("admin").role)}
-                className="rounded-md bg-[#161616] py-1.5 text-xs font-medium text-white hover:bg-[#2A2A2A] transition"
+                onClick={() => routeByRole(loginDemo("user").role)}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
               >
-                Enter as Admin
+                <UserCheck className="h-3.5 w-3.5 text-slate-500" />
+                <span>Enter as User</span>
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      <p className="text-center text-xs text-[#8E8E8E]">FLUXIA • Built by Team 4 guys 1 repo</p>
+      {/* Footer */}
+      <footer className="text-center text-xs text-slate-400">
+        JotFlow Workflow Manager • Connected to Spring Boot API (:8080)
+      </footer>
     </div>
   );
 }
+
+export { AuthPage };

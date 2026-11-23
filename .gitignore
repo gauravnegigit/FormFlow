@@ -7,3 +7,6 @@ target/
 *.log
 # Spring Boot secrets
 backend/src/main/resources/application.properties
+**/node_modules/
+**/dist/
+.env
