@@ -79,6 +79,7 @@ public class FormService {
         form.setDescription(request.description());
         form.setSchema(request.schema());
         form.setStatus(FormStatus.DRAFT);
+        form.setWorkflowEnabled(true);
         form.setCreatedBy(creator);
         form.setOrganization(organization);
 

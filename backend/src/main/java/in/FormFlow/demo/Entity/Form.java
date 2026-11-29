@@ -40,6 +40,9 @@ public class Form {
     @Column(unique = true)
     private String publicSlug;
 
+    @Column(name = "workflow_enabled", nullable = false)
+    private Boolean workflowEnabled = false;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "organization_id", nullable = false)
     private Organization organization;
@@ -61,6 +64,9 @@ public class Form {
         updatedAt = now;
         if (status == null) {
             status = FormStatus.DRAFT;
+        }
+        if (workflowEnabled == null) {
+            workflowEnabled = false;
         }
     }
 

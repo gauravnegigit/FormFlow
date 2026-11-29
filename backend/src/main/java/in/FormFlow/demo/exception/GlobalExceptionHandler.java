@@ -81,6 +81,19 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.CONFLICT, "Data integrity violation or duplicate record");
     }
 
+    @ExceptionHandler(WorkflowValidationException.class)
+    public ResponseEntity<Map<String, Object>> handleWorkflowValidation(
+            WorkflowValidationException ex) {
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", HttpStatus.BAD_REQUEST.value());
+        body.put("error", HttpStatus.BAD_REQUEST.getReasonPhrase());
+        body.put("message", ex.getMessage());
+        body.put("errors", ex.getErrors());
+
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, Object>> handleResponseStatus(
             ResponseStatusException ex) {

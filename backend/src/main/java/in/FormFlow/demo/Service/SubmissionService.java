@@ -14,10 +14,13 @@ import in.FormFlow.demo.Entity.User;
 import in.FormFlow.demo.enums.FormStatus;
 import in.FormFlow.demo.enums.SubmissionStatus;
 import in.FormFlow.demo.enums.UserRole;
+import in.FormFlow.demo.enums.WorkflowTaskStatus;
 import in.FormFlow.demo.exception.ResourceNotFoundException;
 import in.FormFlow.demo.Repository.FormRepository;
 import in.FormFlow.demo.Repository.SubmissionRepository;
 import in.FormFlow.demo.Repository.UserRepository;
+import in.FormFlow.demo.Repository.WorkflowInstanceRepository;
+import in.FormFlow.demo.Repository.WorkflowTaskRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -48,14 +51,23 @@ public class SubmissionService {
     private final FormRepository formRepository;
     private final SubmissionRepository submissionRepository;
     private final UserRepository userRepository;
+    private final WorkflowInstanceRepository workflowInstanceRepository;
+    private final WorkflowTaskRepository workflowTaskRepository;
+    private final WorkflowEngineService workflowEngineService;
 
     public SubmissionService(
             FormRepository formRepository,
             SubmissionRepository submissionRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            WorkflowInstanceRepository workflowInstanceRepository,
+            WorkflowTaskRepository workflowTaskRepository,
+            WorkflowEngineService workflowEngineService) {
         this.formRepository = formRepository;
         this.submissionRepository = submissionRepository;
         this.userRepository = userRepository;
+        this.workflowInstanceRepository = workflowInstanceRepository;
+        this.workflowTaskRepository = workflowTaskRepository;
+        this.workflowEngineService = workflowEngineService;
     }
 
     @Transactional
@@ -82,7 +94,8 @@ public class SubmissionService {
             submission.setCategory(request.category().trim());
         }
 
-        Submission saved = submissionRepository.save(submission);
+        Submission saved = submissionRepository.saveAndFlush(submission);
+        workflowEngineService.startWorkflowIfPublished(saved);
 
         return new SubmissionResponse(
                 saved.getId(),
@@ -172,6 +185,8 @@ public class SubmissionService {
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Submission not found"));
 
+        ensureNotWorkflowManaged(submissionId);
+
         // 2. Only PENDING submissions can be assigned or reassigned
         if (submission.getStatus() != SubmissionStatus.PENDING) {
             throw new ResponseStatusException(
@@ -249,6 +264,8 @@ public class SubmissionService {
         User reviewer = getAuthenticatedReviewer();
         UUID orgId = reviewer.getOrganization().getId();
 
+        ensureOrgSubmissionNotWorkflowManaged(submissionId, orgId);
+
         // Reviewer must be assigned to the submission and belong to the same organization
         Submission submission = submissionRepository
                 .findByIdAndAssignedReviewer_IdAndOrganization_Id(submissionId, reviewer.getId(), orgId)
@@ -286,6 +303,8 @@ public class SubmissionService {
 
         User reviewer = getAuthenticatedReviewer();
         UUID orgId = reviewer.getOrganization().getId();
+
+        ensureOrgSubmissionNotWorkflowManaged(submissionId, orgId);
 
         // Reviewer must be assigned to the submission and belong to the same organization
         Submission submission = submissionRepository
@@ -644,18 +663,51 @@ public class SubmissionService {
         }
     }
 
+    private void ensureNotWorkflowManaged(UUID submissionId) {
+        if (workflowInstanceRepository.existsBySubmission_Id(submissionId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Submission is managed by an active workflow; use workflow task endpoints"
+            );
+        }
+    }
+
+    private void ensureOrgSubmissionNotWorkflowManaged(UUID submissionId, UUID orgId) {
+        submissionRepository.findByIdAndOrganization_Id(submissionId, orgId)
+                .ifPresent(sub -> ensureNotWorkflowManaged(sub.getId()));
+    }
+
+    private record ReviewerView(UUID id, String name, LocalDateTime assignedAt) {}
+
+    private ReviewerView resolveReviewerView(Submission submission) {
+        if (submission.getAssignedReviewer() != null) {
+            return new ReviewerView(
+                    submission.getAssignedReviewer().getId(),
+                    submission.getAssignedReviewer().getName(),
+                    submission.getAssignedAt()
+            );
+        }
+        return workflowTaskRepository
+                .findFirstBySubmissionIdAndStatus(submission.getId(), WorkflowTaskStatus.PENDING)
+                .map(task -> new ReviewerView(
+                        task.getReviewer().getId(),
+                        task.getReviewer().getName(),
+                        task.getAssignedAt()
+                ))
+                .orElse(new ReviewerView(null, null, null));
+    }
+
     private AdminSubmissionResponse mapToAdminSubmissionResponse(Submission submission) {
-        UUID reviewerId = submission.getAssignedReviewer() != null ? submission.getAssignedReviewer().getId() : null;
-        String reviewerName = submission.getAssignedReviewer() != null ? submission.getAssignedReviewer().getName() : null;
+        ReviewerView reviewer = resolveReviewerView(submission);
 
         return new AdminSubmissionResponse(
                 submission.getId(),
                 submission.getAnswers(),
                 submission.getStatus(),
                 submission.getCategory(),
-                reviewerId,
-                reviewerName,
-                submission.getAssignedAt(),
+                reviewer.id(),
+                reviewer.name(),
+                reviewer.assignedAt(),
                 submission.getSubmittedAt(),
                 submission.getReviewedAt(),
                 submission.getRejectionReason()
@@ -663,8 +715,7 @@ public class SubmissionService {
     }
 
     private SubmissionDetailResponse mapToSubmissionDetailResponse(Submission submission) {
-        UUID reviewerId = submission.getAssignedReviewer() != null ? submission.getAssignedReviewer().getId() : null;
-        String reviewerName = submission.getAssignedReviewer() != null ? submission.getAssignedReviewer().getName() : null;
+        ReviewerView reviewer = resolveReviewerView(submission);
         UUID orgId = submission.getOrganization() != null ? submission.getOrganization().getId() : null;
         String orgName = submission.getOrganization() != null ? submission.getOrganization().getName() : null;
 
@@ -675,9 +726,9 @@ public class SubmissionService {
                 submission.getAnswers(),
                 submission.getStatus(),
                 submission.getCategory(),
-                reviewerId,
-                reviewerName,
-                submission.getAssignedAt(),
+                reviewer.id(),
+                reviewer.name(),
+                reviewer.assignedAt(),
                 submission.getSubmittedAt(),
                 submission.getReviewedAt(),
                 submission.getRejectionReason(),
