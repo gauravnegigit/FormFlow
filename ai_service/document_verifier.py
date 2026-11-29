@@ -75,38 +75,94 @@ def _similarity(a: str, b: str) -> float:
         return 1.0 if na == nb else 0.0
     return SequenceMatcher(None, _norm(a), _norm(b)).ratio()
 
-def verify_document(form_data: dict[str, str], document_text: str,document_type: str, expected_fields: list[str],threshold: float = 0.85) -> VerificationResult:
+
+def flatten_form_data(data: dict, parent_key: str = "") -> dict[str, str]:
+    flattened = {}
+
+    for key, value in data.items():
+        field_name = f"{parent_key}.{key}" if parent_key else key
+
+        if isinstance(value, dict):
+            flattened.update(flatten_form_data(value, field_name))
+        elif isinstance(value, list):
+            flattened[field_name] = ", ".join(map(str, value))
+        elif value is not None:
+            flattened[field_name] = str(value)
+
+    return flattened
+
+
+def verify_document(
+    form_data: dict,
+    document_text: str,
+    document_type: str,
+    expected_fields: list[str],
+    threshold: float = 0.85
+) -> VerificationResult:
+
+    # Convert nested submission.answers into a flat dictionary
+    form_data = flatten_form_data(form_data)
 
     ext = extract_fields(document_text, document_type, expected_fields)
     doc = {f.field: f.value for f in ext.fields if f.value}
 
     matched, mismatched, not_in_doc, n_a = [], [], [], []
+
     for field, form_val in form_data.items():
         if not form_val or not str(form_val).strip():
             continue
+
         if field not in expected_fields:
             n_a.append(field)
             continue
+
         if field not in doc:
             not_in_doc.append(field)
             continue
+
         score = _similarity(str(form_val), doc[field])
+
         if score >= threshold:
             matched.append(field)
         else:
-            mismatched.append(Mismatch(field=field, form_value=str(form_val),document_value=doc[field]))
+            mismatched.append(
+                Mismatch(
+                    field=field,
+                    form_value=str(form_val),
+                    document_value=doc[field]
+                )
+            )
 
-    not_in_form = {k: v for k, v in doc.items()
-                   if k not in form_data or not str(form_data.get(k, "")).strip()}
+    not_in_form = {
+        k: v for k, v in doc.items()
+        if k not in form_data or not str(form_data.get(k, "")).strip()
+    }
 
     compared = len(matched) + len(mismatched)
     confidence = len(matched) / compared if compared else 0.0
+
     if not ext.is_readable:
         confidence *= 0.65
-    confidence = round(max(0.0, confidence - 0.1 * len(not_in_doc) - 0.15 * len(ext.issues)), 2)
 
-    summary = (f"{len(matched)} matched, {len(mismatched)} mismatched, "
-               f"{len(not_in_doc)} not found in document, {len(not_in_form)} extra in document."
-               + (f" Issues: {'; '.join(ext.issues)}." if ext.issues else ""))
+    confidence = round(
+        max(0.0, confidence - 0.1 * len(not_in_doc) - 0.15 * len(ext.issues)),
+        2
+    )
 
-    return VerificationResult(matched=matched, mismatched=mismatched , not_in_document=not_in_doc, not_in_form=not_in_form , not_applicable=n_a, issues=ext.issues , confidence=confidence, summary=summary)
+    summary = (
+        f"{len(matched)} matched, {len(mismatched)} mismatched, "
+        f"{len(not_in_doc)} not found in document, "
+        f"{len(not_in_form)} extra in document."
+        + (f" Issues: {'; '.join(ext.issues)}." if ext.issues else "")
+    )
+
+    return VerificationResult(
+        matched=matched,
+        mismatched=mismatched,
+        not_in_document=not_in_doc,
+        not_in_form=not_in_form,
+        not_applicable=n_a,
+        issues=ext.issues,
+        confidence=confidence,
+        summary=summary
+    )

@@ -3,24 +3,25 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import Field
 from client import _llm
+from schemas import CamelModel, to_json
 from langchain_core.prompts import ChatPromptTemplate
 
-class CommonIssue(BaseModel):
+class CommonIssue(CamelModel):
     theme: str = Field(description="Short name for a group of similar rejection reasons or "
                                    "document issues, e.g. 'Blurry document scan'.")
     count: int = Field(description="Total occurrences across the grouped items. "
                                    "Must be taken from the provided statistics, never estimated.")
     description: str = Field(description="One sentence explaining the issue and why it occurs.")
 
-class NarrativeReport(BaseModel):
+class NarrativeReport(CamelModel):
     executive_summary: str = Field(description="2-3 sentences covering volume, approval rate and backlog.")
     common_issues: list[CommonIssue] = Field(description="At most 5 themes, ordered by count, highest first.")
     observations: list[str] = Field(description="Factual trends visible in the data. Empty list if data is limited.")
     recommendations: list[str] = Field(description="Actionable steps, e.g. add a validation rule or clarify a field label.")
 
-class ReportStats(BaseModel):
+class ReportStats(CamelModel):
     total: int
     status_counts: dict[str, int]
     approval_rate: float            
@@ -34,7 +35,7 @@ class ReportStats(BaseModel):
     duplicate_flagged: int
     low_confidence_count: int
 
-class Report(BaseModel):
+class Report(CamelModel):
     form_title: str
     period: str
     stats: ReportStats
@@ -48,22 +49,25 @@ def _hours(start: Optional[str], end: Optional[str]) -> Optional[float]:
 
 def compute_stats(submissions: list[dict]) -> ReportStats:
     """
-    Each submission: {
-      "id", "status", "category", "assigned_to", "created_at", "reviewed_at",
-      "rejection_reason", "duplicate_flag": bool,
-      "verification": {"mismatched": [{"field":..}], "issues": [..], "confidence": float}
-    }
+    Each submission is a backend Submission payload (camelCase; snake_case also accepted):
+    {"status": PENDING|APPROVED|REJECTED, "category", "submittedAt", "reviewedAt",
+     "rejectionReason", "duplicateFlag", "verification": {"mismatched": [{"field"}], "issues", "confidence"}}
     """
-    status = Counter(s.get("status", "Unknown") for s in submissions)
-    approved, rejected = status.get("Approved", 0), status.get("Rejected", 0)
+    submissions = [{**s, "status": str(s.get("status") or "UNKNOWN").upper(),
+                    "submitted": s.get("submittedAt") or s.get("created_at"),
+                    "reviewed": s.get("reviewedAt") or s.get("reviewed_at"),
+                    "reason": s.get("rejectionReason") or s.get("rejection_reason"),
+                    "dup": s.get("duplicateFlag") or s.get("duplicate_flag")} for s in submissions]
+    status = Counter(s["status"] for s in submissions)
+    approved, rejected = status.get("APPROVED", 0), status.get("REJECTED", 0)
     decided = approved + rejected
 
     times = [h for s in submissions
-             if s.get("status") in ("Approved", "Rejected")
-             and (h := _hours(s.get("created_at"), s.get("reviewed_at"))) is not None]
+             if s["status"] in ("APPROVED", "REJECTED")
+             and (h := _hours(s["submitted"], s["reviewed"])) is not None]
 
-    reasons = Counter((s.get("rejection_reason") or "").strip().lower()
-                      for s in submissions if s.get("status") == "Rejected" and s.get("rejection_reason"))
+    reasons = Counter(s["reason"].strip().lower()
+                      for s in submissions if s["status"] == "REJECTED" and s["reason"])
     mismatched, doc_issues = Counter(), Counter()
     low_conf = 0
     for s in submissions:
@@ -80,13 +84,13 @@ def compute_stats(submissions: list[dict]) -> ReportStats:
         status_counts=dict(status),
         approval_rate=round(approved / decided, 3) if decided else 0.0,
         rejection_rate=round(rejected / decided, 3) if decided else 0.0,
-        pending_backlog=status.get("Pending", 0) + status.get("Under Review", 0),
+        pending_backlog=status.get("PENDING", 0),
         avg_review_hours=round(sum(times) / len(times), 1) if times else None,
         by_category=dict(Counter(s.get("category") or "Uncategorised" for s in submissions)),
         top_rejection_reasons=reasons.most_common(5),
         top_mismatched_fields=mismatched.most_common(5),
         top_document_issues=doc_issues.most_common(5),
-        duplicate_flagged=sum(1 for s in submissions if s.get("duplicate_flag")),
+        duplicate_flagged=sum(1 for s in submissions if s["dup"]),
         low_confidence_count=low_conf,
     )
 
@@ -138,14 +142,14 @@ def generate_report(submissions: list[dict], form_title: str = "All forms",
 
 if __name__ == "__main__":
     sample = [
-        {"id": "1", "status": "Approved", "category": "General", "assigned_to": "rev1",
-         "created_at": "2026-11-20T10:00:00", "reviewed_at": "2026-11-20T14:00:00",
+        {"id": "1", "status": "APPROVED", "category": "General",
+         "submittedAt": "2026-11-20T10:00:00", "reviewedAt": "2026-11-20T14:00:00",
          "verification": {"mismatched": [], "issues": [], "confidence": 0.95}},
-        {"id": "2", "status": "Rejected", "category": "OBC", "assigned_to": "rev1",
-         "created_at": "2026-11-20T11:00:00", "reviewed_at": "2026-11-21T11:00:00",
-         "rejection_reason": "Name mismatch with document",
+        {"id": "2", "status": "REJECTED", "category": "OBC",
+         "submittedAt": "2026-11-20T11:00:00", "reviewedAt": "2026-11-21T11:00:00",
+         "rejectionReason": "Name mismatch with document",
          "verification": {"mismatched": [{"field": "name"}], "issues": ["blurry scan"], "confidence": 0.4}},
-        {"id": "3", "status": "Pending", "category": "General", "assigned_to": "rev2",
-         "created_at": "2026-11-22T09:00:00", "duplicate_flag": True},
+        {"id": "3", "status": "PENDING", "category": "General",
+         "submittedAt": "2026-11-22T09:00:00", "duplicateFlag": True},
     ]
-    print((generate_report(sample, "Admission Form", "Nov 2026")))
+    print(to_json(generate_report(sample, "Admission Form", "Nov 2026")))

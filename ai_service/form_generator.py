@@ -107,46 +107,46 @@ IMPORTANT RULES:
 The generated form is a DRAFT and must be reviewed before publication.
 """
 
-# def generate_form(request: FormGenerationRequest) -> FormDefinition:
-#     if not request.strip():
-#         raise ValueError("Form generation prompt cannot be empty")
-
-#     llm = get_llm()
-
-#     structured_llm = llm.with_structured_output(FormDefinition)
-
-#     user_prompt = f"""
-#     FORM REQUIREMENTS:
-#     {request.prompt}
-
-#     ORGANIZATION CONTEXT:
-#     {request.organization_context or "Not provided"}
-
-#     LANGUAGE:
-#     {request.locale}
-
-#     Generate the complete dynamic form schema.
-#     """
-
-#     result = structured_llm.invoke([
-#         ("system", SYSTEM_PROMPT),
-#         ("human", user_prompt)
-#     ])
-
-#     return result
-
-def generate_form(requirements: str) -> FormDefinition:
-    if not requirements.strip():
-        raise ValueError("Form requirements cannot be empty.")
+def generate_form(request: FormGenerationRequest) -> FormDefinition:
+    if not request.prompt.strip():
+        raise ValueError("Form generation prompt cannot be empty")
 
     llm = _llm()
-    form_llm = llm.with_structured_output(FormDefinition)
-    prompt = ChatPromptTemplate.from_messages([("system" , SYSTEM_PROMPT) , ("human" , "Create a form based on these requirements:\n{requirements}")])
 
-    chain = prompt | form_llm 
-    result = chain.invoke({"requirements" : requirements})
+    structured_llm = llm.with_structured_output(FormDefinition)
+
+    user_prompt = f"""
+    FORM REQUIREMENTS:
+    {request.prompt}
+
+    ORGANIZATION CONTEXT:
+    {request.organization_context or "Not provided"}
+
+    LANGUAGE:
+    {request.locale}
+
+    Generate the complete dynamic form schema.
+    """
+
+    result = structured_llm.invoke([
+        ("system", SYSTEM_PROMPT),
+        ("human", user_prompt)
+    ])
 
     return result
+
+# def generate_form(requirements: str) -> FormDefinition:
+#     if not requirements.strip():
+#         raise ValueError("Form requirements cannot be empty.")
+
+#     llm = _llm()
+#     form_llm = llm.with_structured_output(FormDefinition)
+#     prompt = ChatPromptTemplate.from_messages([("system" , SYSTEM_PROMPT) , ("human" , "Create a form based on these requirements:\n{requirements}")])
+
+#     chain = prompt | form_llm 
+#     result = chain.invoke({"requirements" : requirements})
+
+#     return result
 
 def form_to_json(form: FormDefinition) -> dict:
     return form.model_dump(mode="json")
