@@ -39,7 +39,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -62,6 +64,7 @@ public class SubmissionService {
             WorkflowInstanceRepository workflowInstanceRepository,
             WorkflowTaskRepository workflowTaskRepository,
             WorkflowEngineService workflowEngineService) {
+
         this.formRepository = formRepository;
         this.submissionRepository = submissionRepository;
         this.userRepository = userRepository;
@@ -83,18 +86,28 @@ public class SubmissionService {
                                 "Form not found or closed"));
 
         JsonNode answers = request.answers();
+
+        // Validate answers against fields inside schema.sections.
         validateAnswers(form.getSchema(), answers);
 
         Submission submission = new Submission();
+
         submission.setForm(form);
-        // Multi-tenancy: Organization must be derived from the associated form, not trusted from applicant input
+
+        // Organization is derived from the form, not applicant input.
         submission.setOrganization(form.getOrganization());
+
+        // Store user answers separately from the original form schema.
         submission.setAnswers(answers);
-        if (request.category() != null && !request.category().trim().isBlank()) {
+
+        if (request.category() != null
+                && !request.category().trim().isBlank()) {
+
             submission.setCategory(request.category().trim());
         }
 
         Submission saved = submissionRepository.saveAndFlush(submission);
+
         workflowEngineService.startWorkflowIfPublished(saved);
 
         return new SubmissionResponse(
@@ -105,22 +118,25 @@ public class SubmissionService {
         );
     }
 
-
     @Transactional(readOnly = true)
-    public PublicSubmissionTrackResponse trackSubmission(String trackingToken) {
+    public PublicSubmissionTrackResponse trackSubmission(
+            String trackingToken) {
 
         if (trackingToken == null || trackingToken.isBlank()) {
-            throw new ResourceNotFoundException("Submission not found for tracking token");
+            throw new ResourceNotFoundException(
+                    "Submission not found for tracking token");
         }
 
         Submission submission = submissionRepository
                 .findByTrackingToken(trackingToken.trim())
                 .orElseThrow(() ->
-                        new ResourceNotFoundException("Submission not found for tracking token"));
+                        new ResourceNotFoundException(
+                                "Submission not found for tracking token"));
 
-        String rejectionReason = submission.getStatus() == SubmissionStatus.REJECTED
-                ? submission.getRejectionReason()
-                : null;
+        String rejectionReason =
+                submission.getStatus() == SubmissionStatus.REJECTED
+                        ? submission.getRejectionReason()
+                        : null;
 
         return new PublicSubmissionTrackResponse(
                 submission.getId(),
@@ -139,30 +155,40 @@ public class SubmissionService {
             Pageable pageable) {
 
         User admin = getAuthenticatedAdmin();
+
         UUID orgId = admin.getOrganization().getId();
 
-        // 1. Verify that this form belongs to the authenticated admin's organization
         formRepository.findByIdAndOrganization_Id(formId, orgId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Form not found"));
 
-        Pageable safePageable = PageResponse.clamp(pageable, Sort.by(Sort.Direction.DESC, "submittedAt"));
+        Pageable safePageable = PageResponse.clamp(
+                pageable,
+                Sort.by(Sort.Direction.DESC, "submittedAt")
+        );
 
-        // 2. Fetch paginated submissions scoped to this form, organization, and optional status
         Page<Submission> submissions = (status != null)
-                ? submissionRepository.findAllByForm_IdAndOrganization_IdAndStatus(formId, orgId, status, safePageable)
-                : submissionRepository.findAllByForm_IdAndOrganization_Id(formId, orgId, safePageable);
+                ? submissionRepository
+                        .findAllByForm_IdAndOrganization_IdAndStatus(
+                                formId, orgId, status, safePageable)
+                : submissionRepository
+                        .findAllByForm_IdAndOrganization_Id(
+                                formId, orgId, safePageable);
 
-        return PageResponse.from(submissions, this::mapToAdminSubmissionResponse);
+        return PageResponse.from(
+                submissions,
+                this::mapToAdminSubmissionResponse
+        );
     }
 
     @Transactional(readOnly = true)
-    public SubmissionDetailResponse getSubmissionById(UUID submissionId) {
+    public SubmissionDetailResponse getSubmissionById(
+            UUID submissionId) {
 
         User admin = getAuthenticatedAdmin();
+
         UUID orgId = admin.getOrganization().getId();
 
-        // Verify ownership through organization isolation
         Submission submission = submissionRepository
                 .findByIdAndOrganization_Id(submissionId, orgId)
                 .orElseThrow(() ->
@@ -177,9 +203,9 @@ public class SubmissionService {
             UUID reviewerId) {
 
         User admin = getAuthenticatedAdmin();
+
         UUID orgId = admin.getOrganization().getId();
 
-        // 1. Verify submission belongs to this admin's organization
         Submission submission = submissionRepository
                 .findByIdAndOrganization_Id(submissionId, orgId)
                 .orElseThrow(() ->
@@ -187,7 +213,6 @@ public class SubmissionService {
 
         ensureNotWorkflowManaged(submissionId);
 
-        // 2. Only PENDING submissions can be assigned or reassigned
         if (submission.getStatus() != SubmissionStatus.PENDING) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -195,12 +220,10 @@ public class SubmissionService {
             );
         }
 
-        // 3. Find reviewer
         User reviewer = userRepository.findById(reviewerId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Reviewer not found"));
 
-        // 3. Verify reviewer role
         if (reviewer.getRole() != UserRole.REVIEWER) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -208,15 +231,15 @@ public class SubmissionService {
             );
         }
 
-        // 4. Verify reviewer belongs to the same organization
-        if (reviewer.getOrganization() == null || !reviewer.getOrganization().getId().equals(orgId)) {
+        if (reviewer.getOrganization() == null
+                || !reviewer.getOrganization().getId().equals(orgId)) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Reviewer does not belong to the same organization"
             );
         }
 
-        // 5. Update assignment
         submission.setAssignedReviewer(reviewer);
         submission.setAssignedAt(LocalDateTime.now());
 
@@ -231,48 +254,63 @@ public class SubmissionService {
             Pageable pageable) {
 
         User reviewer = getAuthenticatedReviewer();
+
         UUID orgId = reviewer.getOrganization().getId();
-        Pageable safePageable = PageResponse.clamp(pageable, Sort.by(Sort.Direction.DESC, "submittedAt"));
 
-        // Fetch only submissions assigned to this reviewer in their organization
+        Pageable safePageable = PageResponse.clamp(
+                pageable,
+                Sort.by(Sort.Direction.DESC, "submittedAt")
+        );
+
         Page<Submission> submissions = (status != null)
-                ? submissionRepository.findAllByAssignedReviewer_IdAndOrganization_IdAndStatus(
-                        reviewer.getId(), orgId, status, safePageable)
-                : submissionRepository.findAllByAssignedReviewer_IdAndOrganization_Id(
-                        reviewer.getId(), orgId, safePageable);
+                ? submissionRepository
+                        .findAllByAssignedReviewer_IdAndOrganization_IdAndStatus(
+                                reviewer.getId(), orgId, status, safePageable)
+                : submissionRepository
+                        .findAllByAssignedReviewer_IdAndOrganization_Id(
+                                reviewer.getId(), orgId, safePageable);
 
-        return PageResponse.from(submissions, this::mapToReviewerSubmissionResponse);
+        return PageResponse.from(
+                submissions,
+                this::mapToReviewerSubmissionResponse
+        );
     }
 
     @Transactional(readOnly = true)
-    public ReviewerSubmissionResponse getAssignedSubmissionById(UUID submissionId) {
+    public ReviewerSubmissionResponse getAssignedSubmissionById(
+            UUID submissionId) {
 
         User reviewer = getAuthenticatedReviewer();
+
         UUID orgId = reviewer.getOrganization().getId();
 
         Submission submission = submissionRepository
-                .findByIdAndAssignedReviewer_IdAndOrganization_Id(submissionId, reviewer.getId(), orgId)
+                .findByIdAndAssignedReviewer_IdAndOrganization_Id(
+                        submissionId, reviewer.getId(), orgId)
                 .orElseThrow(() ->
-                        new ResourceNotFoundException("Submission not found or not assigned to you"));
+                        new ResourceNotFoundException(
+                                "Submission not found or not assigned to you"));
 
         return mapToReviewerSubmissionResponse(submission);
     }
 
     @Transactional
-    public ReviewerSubmissionResponse approveSubmission(UUID submissionId) {
+    public ReviewerSubmissionResponse approveSubmission(
+            UUID submissionId) {
 
         User reviewer = getAuthenticatedReviewer();
+
         UUID orgId = reviewer.getOrganization().getId();
 
         ensureOrgSubmissionNotWorkflowManaged(submissionId, orgId);
 
-        // Reviewer must be assigned to the submission and belong to the same organization
         Submission submission = submissionRepository
-                .findByIdAndAssignedReviewer_IdAndOrganization_Id(submissionId, reviewer.getId(), orgId)
+                .findByIdAndAssignedReviewer_IdAndOrganization_Id(
+                        submissionId, reviewer.getId(), orgId)
                 .orElseThrow(() ->
-                        new ResourceNotFoundException("Submission not found or not assigned to you"));
+                        new ResourceNotFoundException(
+                                "Submission not found or not assigned to you"));
 
-        // Only PENDING submissions can be decided
         if (submission.getStatus() != SubmissionStatus.PENDING) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -294,7 +332,10 @@ public class SubmissionService {
             UUID submissionId,
             RejectSubmissionRequest request) {
 
-        if (request == null || request.rejectionReason() == null || request.rejectionReason().trim().isBlank()) {
+        if (request == null
+                || request.rejectionReason() == null
+                || request.rejectionReason().trim().isBlank()) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Rejection reason is required"
@@ -302,17 +343,18 @@ public class SubmissionService {
         }
 
         User reviewer = getAuthenticatedReviewer();
+
         UUID orgId = reviewer.getOrganization().getId();
 
         ensureOrgSubmissionNotWorkflowManaged(submissionId, orgId);
 
-        // Reviewer must be assigned to the submission and belong to the same organization
         Submission submission = submissionRepository
-                .findByIdAndAssignedReviewer_IdAndOrganization_Id(submissionId, reviewer.getId(), orgId)
+                .findByIdAndAssignedReviewer_IdAndOrganization_Id(
+                        submissionId, reviewer.getId(), orgId)
                 .orElseThrow(() ->
-                        new ResourceNotFoundException("Submission not found or not assigned to you"));
+                        new ResourceNotFoundException(
+                                "Submission not found or not assigned to you"));
 
-        // Only PENDING submissions can be decided
         if (submission.getStatus() != SubmissionStatus.PENDING) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -321,8 +363,10 @@ public class SubmissionService {
         }
 
         submission.setStatus(SubmissionStatus.REJECTED);
-        submission.setRejectionReason(request.rejectionReason().trim());
         submission.setReviewedAt(LocalDateTime.now());
+        submission.setRejectionReason(
+                request.rejectionReason().trim()
+        );
 
         Submission saved = submissionRepository.save(submission);
 
@@ -330,32 +374,42 @@ public class SubmissionService {
     }
 
     private User getAuthenticatedAdmin() {
+
         User user = getAuthenticatedUser();
+
         if (user.getRole() != UserRole.ADMIN) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Only admins can perform this action"
             );
         }
+
         return user;
     }
 
     private User getAuthenticatedReviewer() {
+
         User user = getAuthenticatedUser();
+
         if (user.getRole() != UserRole.REVIEWER) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Only reviewers can perform this action"
             );
         }
+
         return user;
     }
 
     private User getAuthenticatedUser() {
+
         Authentication authentication =
                 SecurityContextHolder.getContext().getAuthentication();
 
-        if (authentication == null || !authentication.isAuthenticated() || authentication.getName() == null) {
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication.getName() == null) {
+
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
                     "Authentication required"
@@ -363,8 +417,10 @@ public class SubmissionService {
         }
 
         UUID userId = UUID.fromString(authentication.getName());
+
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("User not found"));
 
         if (user.getOrganization() == null) {
             throw new ResponseStatusException(
@@ -377,77 +433,202 @@ public class SubmissionService {
     }
 
     private static final Pattern EMAIL_PATTERN =
-            Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
-    private static final Pattern PHONE_PATTERN =
-            Pattern.compile("^[+]?[0-9\\s\\-().]{7,20}$");
+            Pattern.compile(
+                    "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\\\.[A-Za-z]{2,}$"
+            );
 
-    private void validateAnswers(JsonNode schema, JsonNode answers) {
+    private static final Pattern PHONE_PATTERN =
+            Pattern.compile("^[+]?[0-9\\\\s\\\\-().]{7,20}$");
+
+    // Extract every field from every section in the AI schema.
+    private List<JsonNode> extractSchemaFields(JsonNode schema) {
+
+        List<JsonNode> allFields = new ArrayList<>();
+
+        JsonNode sections = schema.get("sections");
+
+        if (sections == null || !sections.isArray()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Form schema must contain sections"
+            );
+        }
+
+        for (JsonNode section : sections) {
+
+            JsonNode fields = section.get("fields");
+
+            if (fields == null || !fields.isArray()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Invalid section fields in form schema"
+                );
+            }
+
+            for (JsonNode field : fields) {
+                allFields.add(field);
+            }
+        }
+
+        return allFields;
+    }
+
+    private void validateAnswers(
+            JsonNode schema,
+            JsonNode answers) {
 
         if (answers == null || !answers.isObject()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Answers must be a JSON object");
+                    "Answers must be a JSON object"
+            );
         }
 
         if (schema == null || !schema.isObject()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Invalid form schema");
+                    "Invalid form schema"
+            );
         }
 
-        JsonNode fields = schema.get("fields");
-        if (fields == null || !fields.isArray() || fields.isEmpty()) {
+        List<JsonNode> fields = extractSchemaFields(schema);
+
+        if (fields.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Form schema has no fields");
+                    "Form schema has no fields"
+            );
         }
 
-        Map<String, JsonNode> schemaFieldsById = new LinkedHashMap<>();
+        Map<String, JsonNode> schemaFieldsById =
+                new LinkedHashMap<>();
+
         for (JsonNode field : fields) {
-            if (field == null || !field.isObject() || !field.hasNonNull("id") || !field.get("id").isString()) {
+
+            if (field == null || !field.isObject()
+                    || !field.hasNonNull("id")
+                    || !field.get("id").isString()) {
+
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Invalid form schema field definition");
+                        "Invalid form schema field definition"
+                );
             }
-            schemaFieldsById.put(field.get("id").asString().trim(), field);
+
+            schemaFieldsById.put(
+                    field.get("id").asString().trim(),
+                    field
+            );
         }
 
-        // Reject unexpected fields not defined in the form schema
+        // Reject fields that do not exist in the form schema.
         for (String answerKey : answers.propertyNames()) {
+
             if (!schemaFieldsById.containsKey(answerKey)) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Unexpected field in answers: " + answerKey);
+                        "Unexpected field in answers: " + answerKey
+                );
             }
         }
 
-        for (Map.Entry<String, JsonNode> entry : schemaFieldsById.entrySet()) {
+        // Validate each answer against its schema definition.
+        for (Map.Entry<String, JsonNode> entry
+                : schemaFieldsById.entrySet()) {
+
             String fieldId = entry.getKey();
+
             JsonNode field = entry.getValue();
 
-            String fieldType = field.hasNonNull("type") && field.get("type").isString()
-                    ? field.get("type").asString().trim().toLowerCase()
-                    : "text";
-            boolean required = field.hasNonNull("required") && field.get("required").asBoolean();
+            String fieldType =
+                    field.hasNonNull("type")
+                            && field.get("type").isString()
+                            ? field.get("type").asString()
+                                    .trim().toLowerCase()
+                            : "text";
+
+            boolean required =
+                    field.hasNonNull("required")
+                            && field.get("required").asBoolean();
 
             JsonNode value = answers.get(fieldId);
 
             if (value == null || value.isNull()) {
+
                 if (required) {
                     throw new ResponseStatusException(
                             HttpStatus.BAD_REQUEST,
-                            fieldId + " is required");
+                            fieldId + " is required"
+                    );
                 }
+
                 continue;
             }
 
             if (value.isObject()) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        fieldId + " cannot be a JSON object");
+                        fieldId + " cannot be a JSON object"
+                );
             }
 
-            validateFieldValue(fieldId, fieldType, required, field, value);
+            validateFieldValue(
+                    fieldId,
+                    fieldType,
+                    required,
+                    field,
+                    value
+            );
+
+            validateFieldRules(fieldId, field, value);
+        }
+    }
+
+    // Apply validation metadata generated by the AI service.
+    private void validateFieldRules(
+            String fieldId,
+            JsonNode field,
+            JsonNode value) {
+
+        JsonNode validations = field.get("validations");
+
+        if (validations == null || !validations.isArray()) {
+            return;
+        }
+
+        for (JsonNode validation : validations) {
+
+            if (validation == null || !validation.isObject()) {
+                continue;
+            }
+
+            JsonNode patternNode = validation.get("pattern");
+
+            if (patternNode != null
+                    && patternNode.isString()
+                    && !patternNode.asString().isBlank()
+                    && value.isString()) {
+
+                try {
+                    if (!Pattern.matches(
+                            patternNode.asString(),
+                            value.asString())) {
+
+                        throw new ResponseStatusException(
+                                HttpStatus.BAD_REQUEST,
+                                "Invalid format for " + fieldId
+                        );
+                    }
+
+                } catch (java.util.regex.PatternSyntaxException ex) {
+
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            "Invalid validation pattern configured for "
+                                    + fieldId
+                    );
+                }
+            }
         }
     }
 
@@ -459,128 +640,256 @@ public class SubmissionService {
             JsonNode value) {
 
         switch (fieldType) {
+
             case "text", "textarea" -> {
+
                 if (!value.isString()) {
                     throw new ResponseStatusException(
                             HttpStatus.BAD_REQUEST,
-                            fieldId + " must be a string");
+                            fieldId + " must be a string"
+                    );
                 }
+
                 if (required && value.asString().isBlank()) {
                     throw new ResponseStatusException(
                             HttpStatus.BAD_REQUEST,
-                            fieldId + " is required");
+                            fieldId + " is required"
+                    );
                 }
             }
+
             case "number" -> {
+
                 if (!value.isNumber()) {
                     throw new ResponseStatusException(
                             HttpStatus.BAD_REQUEST,
-                            fieldId + " must be a number");
+                            fieldId + " must be a number"
+                    );
                 }
             }
+
             case "email" -> {
-                String str = requireNonBlankString(fieldId, required, value, "a valid email address");
-                if (str != null && !EMAIL_PATTERN.matcher(str).matches()) {
+
+                String str = requireNonBlankString(
+                        fieldId,
+                        required,
+                        value,
+                        "a valid email address"
+                );
+
+                if (str != null
+                        && !EMAIL_PATTERN.matcher(str).matches()) {
+
                     throw new ResponseStatusException(
                             HttpStatus.BAD_REQUEST,
-                            fieldId + " must be a valid email address");
+                            fieldId + " must be a valid email address"
+                    );
                 }
             }
+
             case "phone" -> {
-                String str = requireNonBlankString(fieldId, required, value, "a valid phone number");
-                if (str != null && !PHONE_PATTERN.matcher(str).matches()) {
+
+                String str = requireNonBlankString(
+                        fieldId,
+                        required,
+                        value,
+                        "a valid phone number"
+                );
+
+                if (str != null
+                        && !PHONE_PATTERN.matcher(str).matches()) {
+
                     throw new ResponseStatusException(
                             HttpStatus.BAD_REQUEST,
-                            fieldId + " must be a valid phone number");
+                            fieldId + " must be a valid phone number"
+                    );
                 }
             }
+
             case "date" -> {
-                String str = requireNonBlankString(fieldId, required, value, "a valid date (YYYY-MM-DD)");
+
+                String str = requireNonBlankString(
+                        fieldId,
+                        required,
+                        value,
+                        "a valid date (YYYY-MM-DD)"
+                );
+
                 if (str != null) {
                     try {
                         LocalDate.parse(str);
                     } catch (DateTimeParseException ex) {
                         throw new ResponseStatusException(
                                 HttpStatus.BAD_REQUEST,
-                                fieldId + " must be a valid date (YYYY-MM-DD)");
+                                fieldId + " must be a valid date (YYYY-MM-DD)"
+                        );
                     }
                 }
             }
+
             case "datetime" -> {
-                String str = requireNonBlankString(fieldId, required, value, "a valid ISO datetime");
-                if (str != null) {
-                    if (!isValidIsoDateTime(str)) {
-                        throw new ResponseStatusException(
-                                HttpStatus.BAD_REQUEST,
-                                fieldId + " must be a valid ISO datetime");
-                    }
+
+                String str = requireNonBlankString(
+                        fieldId,
+                        required,
+                        value,
+                        "a valid ISO datetime"
+                );
+
+                if (str != null && !isValidIsoDateTime(str)) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            fieldId + " must be a valid ISO datetime"
+                    );
                 }
             }
+
             case "url" -> {
-                String str = requireNonBlankString(fieldId, required, value, "a valid HTTP/HTTPS URL");
+
+                String str = requireNonBlankString(
+                        fieldId,
+                        required,
+                        value,
+                        "a valid HTTP/HTTPS URL"
+                );
+
                 if (str != null) {
                     try {
                         URI uri = URI.create(str);
+
                         String scheme = uri.getScheme();
-                        if (scheme == null || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))
+
+                        if (scheme == null
+                                || (!scheme.equalsIgnoreCase("http")
+                                && !scheme.equalsIgnoreCase("https"))
                                 || uri.getHost() == null) {
+
                             throw new ResponseStatusException(
                                     HttpStatus.BAD_REQUEST,
-                                    fieldId + " must be a valid HTTP/HTTPS URL");
+                                    fieldId + " must be a valid HTTP/HTTPS URL"
+                            );
                         }
+
                     } catch (IllegalArgumentException ex) {
+
                         throw new ResponseStatusException(
                                 HttpStatus.BAD_REQUEST,
-                                fieldId + " must be a valid HTTP/HTTPS URL");
+                                fieldId + " must be a valid HTTP/HTTPS URL"
+                        );
                     }
                 }
             }
+
             case "checkbox" -> {
+
                 JsonNode optionsNode = field.get("options");
-                if (optionsNode != null && optionsNode.isArray() && !optionsNode.isEmpty()) {
-                    validateArrayOptions(fieldId, required, optionsNode, value);
+
+                if (optionsNode != null
+                        && optionsNode.isArray()
+                        && !optionsNode.isEmpty()) {
+
+                    validateArrayOptions(
+                            fieldId,
+                            required,
+                            optionsNode,
+                            value
+                    );
+
                 } else {
+
                     if (!value.isBoolean()) {
                         throw new ResponseStatusException(
                                 HttpStatus.BAD_REQUEST,
-                                fieldId + " must be a boolean");
+                                fieldId + " must be a boolean"
+                        );
                     }
+
                     if (required && !value.asBoolean()) {
                         throw new ResponseStatusException(
                                 HttpStatus.BAD_REQUEST,
-                                fieldId + " must be checked");
+                                fieldId + " must be checked"
+                        );
                     }
                 }
             }
+
             case "select" -> {
-                String str = requireNonBlankString(fieldId, required, value, "a valid option string");
+
+                String str = requireNonBlankString(
+                        fieldId,
+                        required,
+                        value,
+                        "a valid option string"
+                );
+
                 if (str != null) {
+
                     JsonNode optionsNode = field.get("options");
-                    if (optionsNode == null || !optionsNode.isArray() || optionsNode.isEmpty()) {
+
+                    if (optionsNode == null
+                            || !optionsNode.isArray()
+                            || optionsNode.isEmpty()) {
+
                         throw new ResponseStatusException(
                                 HttpStatus.BAD_REQUEST,
-                                "Form field '" + fieldId + "' has no configured options");
+                                "Form field '" + fieldId
+                                        + "' has no configured options"
+                        );
                     }
-                    Set<String> allowedOptions = FormService.extractOptionValues(fieldId, optionsNode);
+
+                    Set<String> allowedOptions =
+                            FormService.extractOptionValues(
+                                    fieldId,
+                                    optionsNode
+                            );
+
                     if (!allowedOptions.contains(str)) {
                         throw new ResponseStatusException(
                                 HttpStatus.BAD_REQUEST,
-                                "Invalid option for " + fieldId + ". Allowed values: " + allowedOptions);
+                                "Invalid option for " + fieldId
+                                        + ". Allowed values: "
+                                        + allowedOptions
+                        );
                     }
                 }
             }
+
             case "multiselect" -> {
+
                 JsonNode optionsNode = field.get("options");
-                if (optionsNode == null || !optionsNode.isArray() || optionsNode.isEmpty()) {
+
+                if (optionsNode == null
+                        || !optionsNode.isArray()
+                        || optionsNode.isEmpty()) {
+
                     throw new ResponseStatusException(
                             HttpStatus.BAD_REQUEST,
-                            "Form field '" + fieldId + "' has no configured options");
+                            "Form field '" + fieldId
+                                    + "' has no configured options"
+                    );
                 }
-                validateArrayOptions(fieldId, required, optionsNode, value);
+
+                validateArrayOptions(
+                        fieldId,
+                        required,
+                        optionsNode,
+                        value
+                );
             }
+
+            // File answers must currently contain a non-empty
+            // uploaded-file reference.
+            case "file" -> requireNonBlankString(
+                    fieldId,
+                    required,
+                    value,
+                    "a valid uploaded file reference"
+            );
+
             default -> throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Unsupported field type in schema: " + fieldType);
+                    "Unsupported field type in schema: " + fieldType
+            );
         }
     }
 
@@ -593,20 +902,27 @@ public class SubmissionService {
         if (!value.isString()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    fieldId + " must be " + expectedDescription);
+                    fieldId + " must be " + expectedDescription
+            );
         }
 
         String trimmed = value.asString().trim();
+
         if (trimmed.isBlank()) {
+
             if (required) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        fieldId + " is required");
+                        fieldId + " is required"
+                );
             }
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    fieldId + " must not be blank (omit or pass null if optional)");
+                    fieldId + " must not be blank (omit or pass null if optional)"
+            );
         }
+
         return trimmed;
     }
 
@@ -619,42 +935,67 @@ public class SubmissionService {
         if (!value.isArray()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    fieldId + " must be an array of selected options");
+                    fieldId + " must be an array of selected options"
+            );
         }
 
         if (required && value.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    fieldId + " is required");
+                    fieldId + " is required"
+            );
         }
 
-        Set<String> allowedOptions = FormService.extractOptionValues(fieldId, optionsNode);
+        Set<String> allowedOptions =
+                FormService.extractOptionValues(
+                        fieldId,
+                        optionsNode
+                );
+
         for (JsonNode item : value) {
-            if (item == null || !item.isString() || item.asString().isBlank()) {
+
+            if (item == null
+                    || !item.isString()
+                    || item.asString().isBlank()) {
+
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "All selected values for " + fieldId + " must be non-blank strings");
+                        "All selected values for "
+                                + fieldId
+                                + " must be non-blank strings"
+                );
             }
+
             String optionValue = item.asString().trim();
+
             if (!allowedOptions.contains(optionValue)) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Invalid option '" + optionValue + "' for " + fieldId + ". Allowed values: " + allowedOptions);
+                        "Invalid option '"
+                                + optionValue
+                                + "' for "
+                                + fieldId
+                                + ". Allowed values: "
+                                + allowedOptions
+                );
             }
         }
     }
 
     private boolean isValidIsoDateTime(String value) {
+
         try {
             LocalDateTime.parse(value);
             return true;
         } catch (DateTimeParseException ignored) {
         }
+
         try {
             OffsetDateTime.parse(value);
             return true;
         } catch (DateTimeParseException ignored) {
         }
+
         try {
             Instant.parse(value);
             return true;
@@ -664,6 +1005,7 @@ public class SubmissionService {
     }
 
     private void ensureNotWorkflowManaged(UUID submissionId) {
+
         if (workflowInstanceRepository.existsBySubmission_Id(submissionId)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -672,14 +1014,23 @@ public class SubmissionService {
         }
     }
 
-    private void ensureOrgSubmissionNotWorkflowManaged(UUID submissionId, UUID orgId) {
-        submissionRepository.findByIdAndOrganization_Id(submissionId, orgId)
+    private void ensureOrgSubmissionNotWorkflowManaged(
+            UUID submissionId,
+            UUID orgId) {
+
+        submissionRepository
+                .findByIdAndOrganization_Id(submissionId, orgId)
                 .ifPresent(sub -> ensureNotWorkflowManaged(sub.getId()));
     }
 
-    private record ReviewerView(UUID id, String name, LocalDateTime assignedAt) {}
+    private record ReviewerView(
+            UUID id,
+            String name,
+            LocalDateTime assignedAt) {
+    }
 
     private ReviewerView resolveReviewerView(Submission submission) {
+
         if (submission.getAssignedReviewer() != null) {
             return new ReviewerView(
                     submission.getAssignedReviewer().getId(),
@@ -687,8 +1038,12 @@ public class SubmissionService {
                     submission.getAssignedAt()
             );
         }
+
         return workflowTaskRepository
-                .findFirstBySubmissionIdAndStatus(submission.getId(), WorkflowTaskStatus.PENDING)
+                .findFirstBySubmissionIdAndStatus(
+                        submission.getId(),
+                        WorkflowTaskStatus.PENDING
+                )
                 .map(task -> new ReviewerView(
                         task.getReviewer().getId(),
                         task.getReviewer().getName(),
@@ -697,7 +1052,9 @@ public class SubmissionService {
                 .orElse(new ReviewerView(null, null, null));
     }
 
-    private AdminSubmissionResponse mapToAdminSubmissionResponse(Submission submission) {
+    private AdminSubmissionResponse mapToAdminSubmissionResponse(
+            Submission submission) {
+
         ReviewerView reviewer = resolveReviewerView(submission);
 
         return new AdminSubmissionResponse(
@@ -714,10 +1071,18 @@ public class SubmissionService {
         );
     }
 
-    private SubmissionDetailResponse mapToSubmissionDetailResponse(Submission submission) {
+    private SubmissionDetailResponse mapToSubmissionDetailResponse(
+            Submission submission) {
+
         ReviewerView reviewer = resolveReviewerView(submission);
-        UUID orgId = submission.getOrganization() != null ? submission.getOrganization().getId() : null;
-        String orgName = submission.getOrganization() != null ? submission.getOrganization().getName() : null;
+
+        UUID orgId = submission.getOrganization() != null
+                ? submission.getOrganization().getId()
+                : null;
+
+        String orgName = submission.getOrganization() != null
+                ? submission.getOrganization().getName()
+                : null;
 
         return new SubmissionDetailResponse(
                 submission.getId(),
@@ -738,7 +1103,9 @@ public class SubmissionService {
         );
     }
 
-    private ReviewerSubmissionResponse mapToReviewerSubmissionResponse(Submission submission) {
+    private ReviewerSubmissionResponse mapToReviewerSubmissionResponse(
+            Submission submission) {
+
         return new ReviewerSubmissionResponse(
                 submission.getId(),
                 submission.getForm().getId(),
@@ -753,3 +1120,4 @@ public class SubmissionService {
         );
     }
 }
+

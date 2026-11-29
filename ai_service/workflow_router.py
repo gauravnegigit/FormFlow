@@ -1,115 +1,181 @@
-import os , json 
-from pathlib import Path 
-from typing import Literal , Optional , TypedDict
-from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+"""Workflow generation + submission routing, shaped for the Spring Boot backend.
+
+generate_workflow -> body for PUT/POST workflow draft (SaveWorkflowDraftRequest):
+    {"name": str, "graph": {"nodes": [{id,type,position,config}], "edges": [{id,source,target,branch?}]}}
+    node types: START | REVIEWER(config.reviewerId) | CONDITION(config.fieldId/operator/value) | END
+    CONDITION has exactly two edges, branch "TRUE" / "FALSE" (rules from WorkflowGraphValidator).
+
+route_submission  -> {"assignedReviewerId": uuid|None, "category", "priority", "reasons"}
+    feed assignedReviewerId to SubmissionService.assignReviewer and category to Submission.category.
+"""
+from datetime import date, datetime
+from typing import Literal, Optional
+
 from langchain_core.prompts import ChatPromptTemplate
-from langgraph.graph import StateGraph, START, END
+from pydantic import Field
+
 from client import _llm
+from schemas import CamelModel, option_values, schema_fields
 
-class LLMRoutingChoice(BaseModel):
-    chosen_role: str = Field(description="Must be exactly one of the available roles")
-    priority: Literal["low", "normal", "high"] = "normal"
-    reasoning: str = Field(description="1-2 sentences explaining the choice")
-
-class RoutingDecision(BaseModel):
-    assigned_role: Optional[str]
-    priority: str
-    reasons: list[str]
-
-class RouterState(TypedDict, total=False):
-    form_data: dict
-    document_text: str
-    verification: dict          # output of verify_document
-    duplicates: list            # output of find_duplicates (list of dicts)
-    reviewers: list[dict]       # [{"id","name","role","expertise","open_cases"}]
-    guidelines: str             # org-defined routing instructions (free text)
-    default_role: str
-    context: str
-    roles: list[str]
-    choice: dict
-    reasons: list[str]
-    decision: dict
-
-SYSTEM_PROMPT = """You route form submissions to the right reviewer role for an organization.
-Choose ONE role from the AVAILABLE ROLES list, using the submission content, the
-document findings and the organization's guidelines. Never invent roles.
-If guidelines conflict with your own judgement, follow the guidelines.
-Set priority 'high' for urgent, high-value, risky or inconsistent submissions.
-Set priority 'medium' for standard submissions that meet expectations.
-Set priority 'low' for low-value, low-risk or clearly invalid submissions."""
-
-def build_context(state: RouterState) -> str:
-    roles = {}
-    for r in state["reviewers"]:
-        roles.setdefault(r["role"], set())
-        if r.get("expertise"):
-            roles[r["role"]].add(r["expertise"])
-    roles_desc = "\n".join(f"- {role}: {'; '.join(exp) or 'no description'}" for role, exp in roles.items())
-
-    ver = state.get("verification") or {}
-    ver_txt = (f"Matched: {ver.get('matched')}\nMismatched: {ver.get('mismatched')}\n"
-               f"Issues: {ver.get('issues')}\nConfidence: {ver.get('confidence')}") if ver else "Not available"
+_CMP = {"EQUALS", "NOT_EQUALS", "GREATER_THAN", "GREATER_THAN_OR_EQUAL", "LESS_THAN", "LESS_THAN_OR_EQUAL"}
 
 
-def llm_route(state: RouterState) ->dict :
-    prompt = ChatPromptTemplate.from_messages([("system" , SYSTEM_PROMPT) , ("human" , "{context}")])
-    chain = prompt | _llm().with_structured_output(LLMRoutingChoice)
-    try:
-        choice = chain.invoke({"context": state["context"]})
-        return {"choice": choice.model_dump()}
-    except Exception as e:
-        return {"choice": {"category": "uncategorised", "chosen_role": "", "priority": "normal",
-                           "reasoning": f"LLM routing failed ({type(e).__name__}); fallback used"}}
+# ======================= workflow generation =======================
 
-def validate_choice(state: RouterState) -> dict :
-    choice , roles , reasons = dict(state["choice"]) , state["roles"], list(state["reasons"])
-    if choice["chosen_role"] not in roles :
-        fallback = state.get("default_role")
-        reasons.append(f"Invalid/missing role from AI; using fallback '{fallback}'")
-        choice["chosen_role"] = fallback
-    else :
-        reasons.append(choice["reasoning"])
-    return {"choice" : choice , "reasons" : reasons}
+class Step(CamelModel):
+    reviewer_id: str = Field(description="id of one reviewer from the list")
+    field_id: Optional[str] = Field(None, description="Only if this review is conditional: form field id")
+    operator: Optional[str] = Field(None, description="EQUALS, NOT_EQUALS, GREATER_THAN, GREATER_THAN_OR_EQUAL, "
+                                    "LESS_THAN, LESS_THAN_OR_EQUAL, CONTAINS, IS_EMPTY, IS_NOT_EMPTY")
+    value: Optional[str] = Field(None, description="Comparison value as text (omit for IS_EMPTY / IS_NOT_EMPTY)")
 
-def assign_reviewer(state: RouterState) ->dict :
-    role, choice = state["choice"]["chosen_role"], state["choice"]
-    candidates = [r for r in state["reviewers"] if r["role"] == role]
-    reasons = list(state["reasons"])
-    reviewer_id = None
-    if candidates:
-        best = min(candidates, key=lambda r: r.get("open_cases", 0))  # load balancing
-        reviewer_id = best["id"]
-        reasons.append(f"Assigned to {best.get('name', best['id'])} (lowest workload in '{role}')")
+
+class WorkflowPlan(CamelModel):
+    name: str
+    steps: list[Step] = Field(description="Ordered review stages. A step with field_id/operator/value runs only when that condition is true; otherwise it is skipped.")
+
+
+PLAN_PROMPT = """You design approval workflows for FormFlow.
+Turn the admin's request into ordered review steps. Use ONLY the reviewer ids and form field ids provided.
+Add a condition to a step only when the request says it applies to some submissions
+(e.g. amount above 50000). Option fields must be compared to one of their listed values."""
+
+
+def _allowed_ops(field: dict) -> set[str]:
+    t, opts = field.get("type"), option_values(field)
+    if t in ("number", "date", "datetime"):
+        base = _CMP
+    elif t == "select" or (t == "checkbox" and not opts):
+        base = {"EQUALS", "NOT_EQUALS"}
+    elif t == "multiselect" or t == "checkbox":
+        base = {"CONTAINS"}
     else:
-        reasons.append("No reviewer available; left unassigned")
-    decision = RoutingDecision(assigned_reviewer_id=reviewer_id, assigned_role=role or None,
-                               category=choice["category"], priority=choice["priority"],
-                               escalated=state["escalated"], reasons=reasons)
-    return {"decision": decision.model_dump()}
+        base = {"EQUALS", "NOT_EQUALS", "CONTAINS"}
+    return base | {"IS_EMPTY", "IS_NOT_EMPTY"}
 
 
-g = StateGraph(RouterState)
-g.add_node("build_context", build_context)
-g.add_node("llm_route", llm_route)
-g.add_node("validate_choice", validate_choice)
-g.add_node("assign_reviewer", assign_reviewer)
+def _condition(step: Step, fields: dict[str, dict]) -> Optional[dict]:
+    """Validated CONDITION config, or None (-> reviewer becomes unconditional, never skipped)."""
+    f, op = fields.get(step.field_id or ""), (step.operator or "").upper()
+    if not f or op not in _allowed_ops(f):
+        return None
+    cfg = {"fieldId": step.field_id, "operator": op}
+    if op in ("IS_EMPTY", "IS_NOT_EMPTY"):
+        return cfg
+    raw, t, opts = (step.value or "").strip(), f["type"], option_values(f)
+    try:
+        if t == "number":
+            n = float(raw)
+            cfg["value"] = int(n) if n.is_integer() else n
+        elif t == "date":
+            cfg["value"] = date.fromisoformat(raw).isoformat()
+        elif t == "datetime":
+            datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            cfg["value"] = raw
+        elif t in ("select", "multiselect") or (t == "checkbox" and opts):
+            if raw not in opts:
+                return None
+            cfg["value"] = raw
+        elif t == "checkbox":
+            if raw.lower() not in ("true", "false"):
+                return None
+            cfg["value"] = raw.lower() == "true"
+        elif raw:
+            cfg["value"] = raw
+        else:
+            return None
+    except ValueError:
+        return None
+    return cfg
 
-g.add_edge(START, "build_context")
-g.add_edge("build_context", "llm_route")
-g.add_edge("llm_route", "validate_choice")
-g.add_edge("validate_choice", "assign_reviewer")
-g.add_edge("assign_reviewer", END)
 
-graph = g.compile()
+def build_graph(steps: list[Step], fields: dict[str, dict], reviewer_ids: set[str]) -> dict:
+    """Linear chain START -> [CONDITION ->] REVIEWER ... -> END, valid for WorkflowGraphValidator."""
+    nodes = [{"id": "start", "type": "START", "position": {"x": 0, "y": 0}}]
+    edges: list[dict] = []
+    tails: list[tuple[str, Optional[str]]] = [("start", None)]   # open ends waiting for the next node
 
-# ---------------- Public API ----------------
-def route_submission(form_title: str, form_data: dict, reviewers: list[dict],document_text: str = "", verification: Optional[dict] = None,duplicates: Optional[list] = None, guidelines: str = "",default_role: str = "", escalation_role: str = "") -> dict:
+    def attach(node: dict) -> None:
+        nodes.append(node)
+        for src, branch in tails:
+            edges.append({"id": f"e{len(edges) + 1}", "source": src, "target": node["id"],
+                          **({"branch": branch} if branch else {})})
+
+    col = 1
+    for i, s in enumerate([s for s in steps if s.reviewer_id in reviewer_ids], 1):
+        cond, x = _condition(s, fields), 240 * col
+        if cond:
+            attach({"id": f"cond_{i}", "type": "CONDITION", "position": {"x": x, "y": 0}, "config": cond})
+            tails = [(f"cond_{i}", "TRUE")]
+            col += 1
+        attach({"id": f"review_{i}", "type": "REVIEWER", "position": {"x": 240 * col, "y": 0},
+                "config": {"reviewerId": s.reviewer_id}})
+        tails = [(f"review_{i}", None)] + ([(f"cond_{i}", "FALSE")] if cond else [])
+        col += 1
+    if len(nodes) == 1:
+        raise ValueError("The AI did not pick any valid reviewer; check the reviewers list and prompt.")
+    attach({"id": "end", "type": "END", "position": {"x": 240 * col, "y": 0}})
+    return {"nodes": nodes, "edges": edges}
+
+
+def generate_workflow(prompt_text: str, form_schema: dict, reviewers: list[dict],
+                      name: Optional[str] = None) -> dict:
+    """reviewers: [{"id": uuid, "name", "expertise"?}] -> SaveWorkflowDraftRequest body."""
+    fields = {f["id"]: f for f in schema_fields(form_schema) if f.get("id")}
+    ids = {str(r["id"]) for r in reviewers}
+    if not prompt_text.strip() or not fields or not ids:
+        raise ValueError("prompt, a form schema with fields and at least one reviewer are required.")
+    ctx = "FORM FIELDS:\n" + "\n".join(
+        f"- {i} ({f.get('type')}) {f.get('label', '')}" + (f" options={option_values(f)}" if option_values(f) else "")
+        for i, f in fields.items()) + "\n\nREVIEWERS:\n" + "\n".join(
+        f"- {r['id']} | {r.get('name', '')} | {r.get('expertise') or ''}" for r in reviewers)
+    chain = ChatPromptTemplate.from_messages(
+        [("system", PLAN_PROMPT), ("human", "REQUEST:\n{req}\n\n{ctx}")]) | _llm().with_structured_output(WorkflowPlan)
+    plan = chain.invoke({"req": prompt_text, "ctx": ctx})
+    return {"name": (name or plan.name or "Approval workflow").strip()[:255],
+            "graph": build_graph(plan.steps, fields, ids)}
+
+
+# ======================= submission routing =======================
+
+class RoutingChoice(CamelModel):
+    reviewer_id: str = Field(description="id of exactly one reviewer from the list")
+    category: str = Field(description="Short category label, max 100 chars")
+    priority: Literal["low", "normal", "high"] = "normal"
+    reasoning: str = Field(description="1-2 sentences")
+
+
+ROUTE_PROMPT = """You assign a form submission to the best reviewer. Choose ONE reviewer id from the list
+using the answers, document verification, duplicate findings and the organization's guidelines
+(guidelines win over your own judgement). Priority 'high' for urgent, high-value, risky or inconsistent
+submissions, 'low' for low-risk or clearly invalid ones, otherwise 'normal'. Never invent ids."""
+
+
+def route_submission(answers: dict, reviewers: list[dict], form_title: Optional[str] = None,
+                     category: Optional[str] = None, document_text: str = "",
+                     verification: Optional[dict] = None, duplicates: Optional[list] = None,
+                     guidelines: str = "") -> dict:
+    """reviewers: [{"id": uuid, "name", "expertise"?, "openCases"?}] (openCases drives load balancing)."""
     if not reviewers:
-        return RoutingDecision(assigned_reviewer_id=None, assigned_role=None, category="unrouted",priority="normal", escalated=False,reasons=["No reviewers configured for this organization"]).model_dump()
-    result = graph.invoke({
-        "form_title": form_title, "form_data": form_data, "reviewers": reviewers,
-        "document_text": document_text, "verification": verification or {},
-        "duplicates": duplicates or [], "guidelines": guidelines,
-        "default_role": default_role, "escalation_role": escalation_role})
-    return result["decision"]
+        return {"assignedReviewerId": None, "category": category, "priority": "normal",
+                "reasons": ["No reviewers available"]}
+    load = lambda r: r.get("openCases", r.get("open_cases", 0)) or 0  # noqa: E731
+    ctx = (f"FORM: {form_title or 'n/a'}\nCATEGORY: {category or 'not set'}\nANSWERS: {answers}\n"
+           f"VERIFICATION: {verification or 'not available'}\nDUPLICATES: {duplicates or 'none'}\n"
+           f"DOCUMENT EXCERPT: {document_text[:1500] or 'none'}\nGUIDELINES: {guidelines or 'none'}\n"
+           "REVIEWERS:\n" + "\n".join(f"- {r['id']} | {r.get('name', '')} | {r.get('expertise') or ''} | "
+                                      f"open cases: {load(r)}" for r in reviewers))
+    reasons: list[str] = []
+    try:
+        choice = (ChatPromptTemplate.from_messages([("system", ROUTE_PROMPT), ("human", "{c}")])
+                  | _llm().with_structured_output(RoutingChoice)).invoke({"c": ctx})
+        rid, priority, cat = choice.reviewer_id, choice.priority, category or choice.category
+        reasons.append(choice.reasoning)
+    except Exception as e:  # never block a submission because the LLM failed
+        rid, priority, cat = "", "normal", category
+        reasons.append(f"AI routing failed ({type(e).__name__}); used workload fallback")
+    if rid not in {str(r["id"]) for r in reviewers}:
+        rid = str(min(reviewers, key=load)["id"])
+        reasons.append("Assigned to the reviewer with the fewest open cases")
+    return {"assignedReviewerId": rid, "category": (cat or "")[:100] or None,
+            "priority": priority, "reasons": reasons}
