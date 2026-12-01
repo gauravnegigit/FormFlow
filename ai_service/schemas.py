@@ -24,25 +24,25 @@ def to_json(model: BaseModel) -> dict[str, Any]:
 # Must stay in sync with FormService.SUPPORTED_FIELD_TYPES in the backend.
 BACKEND_FIELD_TYPES = (
     "text", "textarea", "number", "email", "phone", "date",
-    "datetime", "url", "checkbox", "select", "multiselect",
+    "datetime", "url", "checkbox", "select", "multiselect", "file",
 )
 
 
 def schema_fields(schema: dict | None) -> list[dict]:
-    """Return the flat ``fields`` list of a backend form schema (supporting flat or sectioned)."""
+    """Return the flat ``fields`` list of a backend form schema ([] if absent)."""
     if not isinstance(schema, dict):
         return []
+    out: list[dict] = []
     fields = schema.get("fields")
     if isinstance(fields, list):
-        return [f for f in fields if isinstance(f, dict)]
+        out.extend(f for f in fields if isinstance(f, dict))
+    # Also accept the sectioned layout: {"sections": [{"fields": [...]}]}
     sections = schema.get("sections")
     if isinstance(sections, list):
-        out: list[dict] = []
-        for sec in sections:
-            if isinstance(sec, dict) and isinstance(sec.get("fields"), list):
-                out.extend(f for f in sec["fields"] if isinstance(f, dict))
-        return out
-    return []
+        for section in sections:
+            if isinstance(section, dict) and isinstance(section.get("fields"), list):
+                out.extend(f for f in section["fields"] if isinstance(f, dict))
+    return out
 
 
 def option_values(field: dict) -> list[str]:
