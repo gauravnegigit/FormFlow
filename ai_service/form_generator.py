@@ -1,161 +1,206 @@
-import os
 import re
-import json 
-from typing import Any, Literal , Optional
-from pydantic import BaseModel, Field , ConfigDict, field_validator
-from langchain_core.prompts import ChatPromptTemplate
-from pathlib import Path 
-from client import _llm
+from typing import Literal
 
-# -------------------- DYNAMIC FORM SCHEMAS --------------------
+from langchain_core.prompts import ChatPromptTemplate
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from client import (
+    AIServiceError,
+    AIServiceRateLimitError,
+    AIServiceTimeoutError,
+    AIServiceUpstreamError,
+    AIUpstreamBadRequestError,
+    EmptyLLMResponseError,
+    MalformedLLMOutputError,
+    _llm,
+    invoke_structured_llm,
+)
+
+MAX_PROMPT_LENGTH = 2000
+
+# Matches FormFlow Java FormService.SUPPORTED_FIELD_TYPES (excluding 'file' until backend upload exists)
+SUPPORTED_FIELD_TYPES = (
+    "text",
+    "textarea",
+    "number",
+    "email",
+    "phone",
+    "date",
+    "datetime",
+    "url",
+    "checkbox",
+    "select",
+    "multiselect",
+)
+
+SupportedFieldType = Literal[
+    "text",
+    "textarea",
+    "number",
+    "email",
+    "phone",
+    "date",
+    "datetime",
+    "url",
+    "checkbox",
+    "select",
+    "multiselect",
+]
+
 
 class FieldOption(BaseModel):
     label: str
     value: str
 
-class ValidationRule(BaseModel):
-    pattern: Optional[str] = None
-    allowed_file_types: list[str] = Field(default_factory=list)
-    max_file_size_mb: Optional[int] = None
+    @field_validator("label", "value")
+    @classmethod
+    def require_non_blank(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Option label and value must be non-blank.")
+        return cleaned
 
-class ConditionalRule(BaseModel):
-    depends_on: str
-    operator: Literal[
-        "equals", "not_equals", "contains",
-        "not_empty", "empty"
-    ]
-    value: Any = None
 
 class FormField(BaseModel):
     id: str
+    type: SupportedFieldType
     label: str
-    type: Literal[
-        "text", "textarea", "number", "email",
-        "phone", "date", "datetime", "url",
-        "checkbox", "select", "multiselect","file"
-    ]
     required: bool = False
     options: list[FieldOption] = Field(default_factory=list)
-    validations: list[ValidationRule] = Field(default_factory=list)
-    conditions: list[ConditionalRule] = Field(default_factory=list)
 
-class FormSection(BaseModel):
-    id: str
-    title: str
-    description: str | None = None
-    fields: list[FormField]
+    @field_validator("id")
+    @classmethod
+    def normalize_id(cls, v: str) -> str:
+        cleaned = re.sub(r"[^a-zA-Z0-9_]+", "_", v.strip().lower()).strip("_")
+        if not cleaned:
+            raise ValueError("Field id must contain alphanumeric characters.")
+        return cleaned[:64]
+
+    @field_validator("label")
+    @classmethod
+    def require_label(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Field label must be non-blank.")
+        return cleaned[:255]
+
+    @model_validator(mode="after")
+    def validate_options_for_type(self) -> "FormField":
+        if self.type in ("select", "multiselect"):
+            if not self.options:
+                raise ValueError(f"Field '{self.id}' of type '{self.type}' requires non-empty options.")
+            seen_values: set[str] = set()
+            for opt in self.options:
+                if opt.value in seen_values:
+                    raise ValueError(f"Duplicate option value '{opt.value}' in field '{self.id}'.")
+                seen_values.add(opt.value)
+        elif self.type != "checkbox":
+            self.options = []
+        return self
+
 
 class FormDefinition(BaseModel):
     title: str
-    description: str
-    sections: list[FormSection]
-    settings: dict[str, Any] = Field(default_factory=dict)
-    version: str = "1.0"
+    description: str = ""
+    fields: list[FormField] = Field(min_length=1)
 
-    @field_validator("sections")
+    @field_validator("title")
     @classmethod
-    def validate_sections(cls, sections):
-        section_ids = [s.id for s in sections]
+    def validate_title(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Form title must be non-blank.")
+        return cleaned[:255]
 
-        if len(section_ids) != len(set(section_ids)):
-            raise ValueError("Duplicate section IDs found")
-
-        field_ids = [
-            field.id
-            for section in sections
-            for field in section.fields
-        ]
-
-        if len(field_ids) != len(set(field_ids)):
-            raise ValueError("Duplicate field IDs found")
-
-        return sections
-
-class FormGenerationRequest(BaseModel):
-    prompt: str
-    organization_context: str | None = None
-    locale: str = "en"
+    @field_validator("fields")
+    @classmethod
+    def ensure_unique_field_ids(cls, fields: list[FormField]) -> list[FormField]:
+        seen: dict[str, int] = {}
+        for field in fields:
+            base_id = field.id
+            if base_id in seen:
+                seen[base_id] += 1
+                field.id = f"{base_id}_{seen[base_id]}"
+            else:
+                seen[base_id] = 1
+        return fields
 
 
-# -------------------- FORM GENERATOR --------------------
+SYSTEM_PROMPT = """You are an expert dynamic form designer for FormFlow.
 
-SYSTEM_PROMPT = """
-You are an expert dynamic form designer for FormFlow.
+Generate an organization-independent DRAFT form schema compatible with FormFlow.
 
-Your task is to generate organization-independent form definitions.
-
-IMPORTANT RULES:
-
-1. Generate forms based entirely on the user's requirements.
-2. Never assume a particular industry or organization.
-3. Support any organization, including businesses, educational
-   institutions, government bodies and non-profits.
-4. Divide forms into logical sections.
-5. Generate unique snake_case IDs for every section and field.
-6. Select appropriate field types.
-7. Add validation rules wherever necessary.
-8. Add conditional visibility rules when required.
-9. Select and multiselect fields must contain appropriate options.
-10. File fields should specify relevant file requirements in metadata
-    when provided by the user.
-11. Do not invent mandatory fields unrelated to the requirements.
-12. Use metadata for organization-specific extensions.
-13. Keep labels and descriptions understandable to end users.
-14. Do not include actual user data or fabricated organization policies.
-15. Return a complete structured form definition.
-
-The generated form is a DRAFT and must be reviewed before publication.
+STRICT RULES:
+1. Return a flat list of fields under `fields` (do NOT group into sections).
+2. Each field MUST have:
+   - `id`: unique snake_case identifier (e.g. `full_name`, `cgpa`)
+   - `type`: ONLY one of: text, textarea, number, email, phone, date, datetime, url, checkbox, select, multiselect
+   - `label`: clear human-readable label
+   - `required`: boolean
+   - `options`: non-empty list of `{{ "label": "...", "value": "..." }}` ONLY for `select` and `multiselect` (or optional for multi-option `checkbox`). Leave `options` empty for all other types.
+3. NEVER generate `file` or `radio` field types.
+4. Keep the form concise and relevant to the user's prompt.
+5. Do not fabricate organization policies or sensitive personal data.
 """
 
-def generate_form(request: FormGenerationRequest) -> FormDefinition:
-    if not request.prompt.strip():
-        raise ValueError("Form generation prompt cannot be empty")
+def validate_prompt(requirements: str) -> str:
+    if not isinstance(requirements, str) or not requirements.strip():
+        raise ValueError("Form requirements prompt cannot be empty.")
+    cleaned = requirements.strip()
+    if len(cleaned) > MAX_PROMPT_LENGTH:
+        raise ValueError(f"Form requirements prompt cannot exceed {MAX_PROMPT_LENGTH} characters.")
+    return cleaned
+
+
+def generate_form(
+    requirements: str,
+    organization_context: str | None = None,
+    locale: str = "en",
+) -> FormDefinition:
+    if hasattr(requirements, "prompt"):
+        organization_context = getattr(requirements, "organization_context", organization_context)
+        locale = getattr(requirements, "locale", locale)
+        requirements = requirements.prompt
+
+    cleaned_prompt = validate_prompt(requirements)
 
     llm = _llm()
-
-    structured_llm = llm.with_structured_output(FormDefinition)
-
-    user_prompt = f"""
-    FORM REQUIREMENTS:
-    {request.prompt}
-
-    ORGANIZATION CONTEXT:
-    {request.organization_context or "Not provided"}
-
-    LANGUAGE:
-    {request.locale}
-
-    Generate the complete dynamic form schema.
-    """
-
-    result = structured_llm.invoke([
+    form_llm = llm.with_structured_output(FormDefinition)
+    prompt = ChatPromptTemplate.from_messages([
         ("system", SYSTEM_PROMPT),
-        ("human", user_prompt)
+        (
+            "human",
+            "Create a form draft based on these requirements:\n{requirements}\n\n"
+            "ORGANIZATION CONTEXT:\n{organization_context}\n\n"
+            "LANGUAGE:\n{locale}",
+        ),
     ])
-
-    return result
-
-# def generate_form(requirements: str) -> FormDefinition:
-#     if not requirements.strip():
-#         raise ValueError("Form requirements cannot be empty.")
-
-#     llm = _llm()
-#     form_llm = llm.with_structured_output(FormDefinition)
-#     prompt = ChatPromptTemplate.from_messages([("system" , SYSTEM_PROMPT) , ("human" , "Create a form based on these requirements:\n{requirements}")])
-
-#     chain = prompt | form_llm 
-#     result = chain.invoke({"requirements" : requirements})
-
-#     return result
+    chain = prompt | form_llm
+    return invoke_structured_llm(
+        chain,
+        {
+            "requirements": cleaned_prompt,
+            "organization_context": (organization_context or "Not provided").strip()[:500],
+            "locale": (locale or "en").strip()[:20],
+        },
+        FormDefinition,
+    )
 
 def form_to_json(form: FormDefinition) -> dict:
-    return form.model_dump(mode="json")
+    fields_payload = []
+    for f in form.fields:
+        item = {
+            "id": f.id,
+            "type": f.type,
+            "label": f.label,
+            "required": f.required,
+        }
+        if f.options:
+            item["options"] = [opt.model_dump() for opt in f.options]
+        fields_payload.append(item)
 
-if __name__ == "__main__":
-    req = input("Enter the requirements for the form : ")
-    form = generate_form(req)
-    print(form)
-    res = form_to_json(form)
-    with open("data.json", "w" , encoding = "utf-8") as file :
-        json.dump(res , file , indent = 4)
-    print(res)
+    return {
+        "title": form.title,
+        "description": form.description,
+        "fields": fields_payload,
+    }

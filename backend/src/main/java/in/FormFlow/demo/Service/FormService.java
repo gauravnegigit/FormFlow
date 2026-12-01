@@ -327,9 +327,7 @@ public class FormService {
             "file"
     );
 
-    // Validates the AI FormDefinition schema:
-    // title, description, sections, settings, version.
-    // Fields are nested inside sections.
+    // Validates both flat {"fields": [...]} and sectioned {"sections": [{"id","title","fields":[...]}]} schemas.
     private void validateSchema(JsonNode schema) {
 
         if (schema == null || !schema.isObject()) {
@@ -337,140 +335,56 @@ public class FormService {
                     "Schema must be a JSON object");
         }
 
+        Set<String> seenFieldIds = new HashSet<>();
+        JsonNode flatFields = schema.get("fields");
         JsonNode sections = schema.get("sections");
 
-        if (sections == null || !sections.isArray()
-                || sections.isEmpty()) {
-
-            throw new IllegalArgumentException(
-                    "Schema must contain at least one section");
-        }
-
-        Set<String> seenSectionIds = new HashSet<>();
-        Set<String> seenFieldIds = new HashSet<>();
-
-        for (JsonNode section : sections) {
-
-            if (section == null || !section.isObject()
-                    || !section.hasNonNull("id")
-                    || !section.hasNonNull("title")
-                    || !section.has("fields")
-                    || !section.get("fields").isArray()) {
-
+        if (flatFields != null) {
+            if (!flatFields.isArray() || flatFields.isEmpty()) {
                 throw new IllegalArgumentException(
-                        "Each section must have id, title and fields");
+                        "Schema 'fields' must be a non-empty array");
+            }
+            for (JsonNode field : flatFields) {
+                validateFieldDefinition(field, seenFieldIds);
+            }
+        } else {
+            if (sections == null || !sections.isArray() || sections.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Schema must contain a non-empty 'fields' or 'sections' array");
             }
 
-            if (!section.get("id").isString()
-                    || section.get("id").asString().isBlank()
-                    || !section.get("title").isString()
-                    || section.get("title").asString().isBlank()) {
+            Set<String> seenSectionIds = new HashSet<>();
 
-                throw new IllegalArgumentException(
-                        "Invalid section id or title");
-            }
+            for (JsonNode section : sections) {
 
-            String sectionId =
-                    section.get("id").asString().trim();
-
-            if (!seenSectionIds.add(sectionId)) {
-                throw new IllegalArgumentException(
-                        "Duplicate section ID found: " + sectionId);
-            }
-
-            JsonNode fields = section.get("fields");
-
-            for (JsonNode field : fields) {
-
-                if (field == null || !field.isObject()
-                        || !field.hasNonNull("id")
-                        || !field.hasNonNull("label")
-                        || !field.hasNonNull("type")
-                        || !field.has("required")) {
+                if (section == null || !section.isObject()
+                        || !section.hasNonNull("id")
+                        || !section.hasNonNull("title")
+                        || !section.has("fields")
+                        || !section.get("fields").isArray()) {
 
                     throw new IllegalArgumentException(
-                            "Each field must have id, label, type and required");
+                            "Each section must have id, title and fields");
                 }
 
-                if (!field.get("id").isString()
-                        || field.get("id").asString().isBlank()
-                        || !field.get("label").isString()
-                        || field.get("label").asString().isBlank()
-                        || !field.get("type").isString()
-                        || field.get("type").asString().isBlank()
-                        || !field.get("required").isBoolean()) {
+                if (!section.get("id").isString()
+                        || section.get("id").asString().isBlank()
+                        || !section.get("title").isString()
+                        || section.get("title").asString().isBlank()) {
 
                     throw new IllegalArgumentException(
-                            "Invalid field property types");
+                            "Invalid section id or title");
                 }
 
-                String fieldId =
-                        field.get("id").asString().trim();
+                String sectionId = section.get("id").asString().trim();
 
-                if (!seenFieldIds.add(fieldId)) {
+                if (!seenSectionIds.add(sectionId)) {
                     throw new IllegalArgumentException(
-                            "Duplicate field ID found: " + fieldId);
+                            "Duplicate section ID found: " + sectionId);
                 }
 
-                String fieldType = field.get("type")
-                        .asString()
-                        .trim()
-                        .toLowerCase();
-
-                if (!SUPPORTED_FIELD_TYPES.contains(fieldType)) {
-                    throw new IllegalArgumentException(
-                            "Unsupported field type '"
-                                    + fieldType
-                                    + "' for field: "
-                                    + fieldId);
-                }
-
-                boolean requiresOptions =
-                        "select".equals(fieldType)
-                                || "multiselect".equals(fieldType);
-
-                JsonNode optionsNode = field.get("options");
-
-                if (requiresOptions
-                        && (optionsNode == null
-                        || !optionsNode.isArray()
-                        || optionsNode.isEmpty())) {
-
-                    throw new IllegalArgumentException(
-                            "Field '" + fieldId
-                                    + "' of type '" + fieldType
-                                    + "' must define a non-empty options array");
-                }
-
-                if (optionsNode != null && !optionsNode.isNull()) {
-
-                    if (!optionsNode.isArray()) {
-                        throw new IllegalArgumentException(
-                                "Options for field '"
-                                        + fieldId + "' must be an array");
-                    }
-
-                    extractOptionValues(fieldId, optionsNode);
-                }
-
-                JsonNode validations = field.get("validations");
-
-                if (validations != null && !validations.isNull()
-                        && !validations.isArray()) {
-
-                    throw new IllegalArgumentException(
-                            "Validations for field '"
-                                    + fieldId + "' must be an array");
-                }
-
-                JsonNode conditions = field.get("conditions");
-
-                if (conditions != null && !conditions.isNull()
-                        && !conditions.isArray()) {
-
-                    throw new IllegalArgumentException(
-                            "Conditions for field '"
-                                    + fieldId + "' must be an array");
+                for (JsonNode field : section.get("fields")) {
+                    validateFieldDefinition(field, seenFieldIds);
                 }
             }
         }
@@ -478,6 +392,99 @@ public class FormService {
         if (seenFieldIds.isEmpty()) {
             throw new IllegalArgumentException(
                     "Schema must contain at least one field");
+        }
+    }
+
+    private void validateFieldDefinition(JsonNode field, Set<String> seenFieldIds) {
+
+        if (field == null || !field.isObject()
+                || !field.hasNonNull("id")
+                || !field.hasNonNull("label")
+                || !field.hasNonNull("type")
+                || !field.has("required")) {
+
+            throw new IllegalArgumentException(
+                    "Each field must have id, label, type and required");
+        }
+
+        if (!field.get("id").isString()
+                || field.get("id").asString().isBlank()
+                || !field.get("label").isString()
+                || field.get("label").asString().isBlank()
+                || !field.get("type").isString()
+                || field.get("type").asString().isBlank()
+                || !field.get("required").isBoolean()) {
+
+            throw new IllegalArgumentException(
+                    "Invalid field property types");
+        }
+
+        String fieldId = field.get("id").asString().trim();
+
+        if (!seenFieldIds.add(fieldId)) {
+            throw new IllegalArgumentException(
+                    "Duplicate field ID found: " + fieldId);
+        }
+
+        String fieldType = field.get("type")
+                .asString()
+                .trim()
+                .toLowerCase();
+
+        if (!SUPPORTED_FIELD_TYPES.contains(fieldType)) {
+            throw new IllegalArgumentException(
+                    "Unsupported field type '"
+                            + fieldType
+                            + "' for field: "
+                            + fieldId);
+        }
+
+        boolean requiresOptions =
+                "select".equals(fieldType)
+                        || "multiselect".equals(fieldType);
+
+        JsonNode optionsNode = field.get("options");
+
+        if (requiresOptions
+                && (optionsNode == null
+                || !optionsNode.isArray()
+                || optionsNode.isEmpty())) {
+
+            throw new IllegalArgumentException(
+                    "Field '" + fieldId
+                            + "' of type '" + fieldType
+                            + "' must define a non-empty options array");
+        }
+
+        if (optionsNode != null && !optionsNode.isNull()) {
+
+            if (!optionsNode.isArray()) {
+                throw new IllegalArgumentException(
+                        "Options for field '"
+                                + fieldId + "' must be an array");
+            }
+
+            extractOptionValues(fieldId, optionsNode);
+        }
+
+        JsonNode validations = field.get("validations");
+
+        if (validations != null && !validations.isNull()
+                && !validations.isArray()) {
+
+            throw new IllegalArgumentException(
+                    "Validations for field '"
+                            + fieldId + "' must be an array");
+        }
+
+        JsonNode conditions = field.get("conditions");
+
+        if (conditions != null && !conditions.isNull()
+                && !conditions.isArray()) {
+
+            throw new IllegalArgumentException(
+                    "Conditions for field '"
+                            + fieldId + "' must be an array");
         }
     }
 

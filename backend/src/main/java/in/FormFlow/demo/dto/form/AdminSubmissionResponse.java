@@ -8,6 +8,7 @@ import java.util.UUID;
 
 public record AdminSubmissionResponse(
         UUID id,
+        String trackingToken,
         JsonNode answers,
         SubmissionStatus status,
         String category,

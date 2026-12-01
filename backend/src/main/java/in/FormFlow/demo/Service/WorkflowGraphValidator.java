@@ -62,6 +62,10 @@ public class WorkflowGraphValidator {
                     WorkflowConditionOperator.IS_EMPTY, WorkflowConditionOperator.IS_NOT_EMPTY)),
             Map.entry("multiselect", EnumSet.of(
                     WorkflowConditionOperator.CONTAINS, WorkflowConditionOperator.IS_EMPTY,
+                    WorkflowConditionOperator.IS_NOT_EMPTY)),
+            Map.entry("checkbox", EnumSet.of(
+                    WorkflowConditionOperator.EQUALS, WorkflowConditionOperator.NOT_EQUALS,
+                    WorkflowConditionOperator.CONTAINS, WorkflowConditionOperator.IS_EMPTY,
                     WorkflowConditionOperator.IS_NOT_EMPTY))
     );
 
@@ -644,12 +648,24 @@ public class WorkflowGraphValidator {
             return map;
         }
         JsonNode fields = schema.get("fields");
-        if (fields == null || !fields.isArray()) {
+        if (fields != null && fields.isArray()) {
+            for (JsonNode field : fields) {
+                if (field != null && field.isObject() && field.hasNonNull("id") && field.get("id").isString()) {
+                    map.put(field.get("id").asString().trim(), field);
+                }
+            }
             return map;
         }
-        for (JsonNode field : fields) {
-            if (field != null && field.isObject() && field.hasNonNull("id") && field.get("id").isString()) {
-                map.put(field.get("id").asString().trim(), field);
+        JsonNode sections = schema.get("sections");
+        if (sections != null && sections.isArray()) {
+            for (JsonNode section : sections) {
+                if (section != null && section.isObject() && section.has("fields") && section.get("fields").isArray()) {
+                    for (JsonNode field : section.get("fields")) {
+                        if (field != null && field.isObject() && field.hasNonNull("id") && field.get("id").isString()) {
+                            map.put(field.get("id").asString().trim(), field);
+                        }
+                    }
+                }
             }
         }
         return map;
