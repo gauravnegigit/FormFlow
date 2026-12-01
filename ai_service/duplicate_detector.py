@@ -17,24 +17,28 @@ def file_hash(path: str) -> str:
             h.update(chunk)
     return h.hexdigest()
 
-def find_duplicates(new: dict, existing: list[dict], identifier_fields: list[str],
+def find_duplicates(new: dict, existing: list[dict], identifier_fields: list[str] | None = None,
                     fuzzy_fields: list[str] | None = None,
                     threshold: float = 0.8) -> list[DuplicateMatch]:
     """
-    new / existing items: {"id": str, "data": {field: value}, "file_hashes": [str]}
+    new / existing items: {"id": str, "data"|"answers": {field: value}, "file_hashes": [str]}
     identifier_fields: exact-match keys (email, phone, aadhaar_number...) -> strong signal
     fuzzy_fields: text fields compared by similarity (name, address, ...)
     """
+    identifier_fields = identifier_fields or []
     fuzzy_fields = fuzzy_fields or []
     results = []
 
+    new_data = new.get("data") if isinstance(new.get("data"), dict) else (new.get("answers") or {})
+
     for old in existing:
-        if old["id"] == new.get("id"):
+        if old.get("id") == new.get("id"):
             continue
+        old_data = old.get("data") if isinstance(old.get("data"), dict) else (old.get("answers") or {})
         score, reasons = 0.0, []
 
         for f in identifier_fields:  # exact identifier match
-            a, b = _clean(new["data"].get(f)), _clean(old["data"].get(f))
+            a, b = _clean(new_data.get(f)), _clean(old_data.get(f))
             if a and a == b:
                 score = max(score, 0.9)
                 reasons.append(f"Same {f}")
@@ -45,7 +49,7 @@ def find_duplicates(new: dict, existing: list[dict], identifier_fields: list[str
 
         sims = []
         for f in fuzzy_fields:
-            a, b = _clean(new["data"].get(f)), _clean(old["data"].get(f))
+            a, b = _clean(new_data.get(f)), _clean(old_data.get(f))
             if a and b:
                 s = SequenceMatcher(None, a, b).ratio()
                 sims.append(s)

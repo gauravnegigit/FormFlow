@@ -29,11 +29,20 @@ BACKEND_FIELD_TYPES = (
 
 
 def schema_fields(schema: dict | None) -> list[dict]:
-    """Return the flat ``fields`` list of a backend form schema ([] if absent)."""
+    """Return the flat ``fields`` list of a backend form schema (supporting flat or sectioned)."""
     if not isinstance(schema, dict):
         return []
     fields = schema.get("fields")
-    return [f for f in fields if isinstance(f, dict)] if isinstance(fields, list) else []
+    if isinstance(fields, list):
+        return [f for f in fields if isinstance(f, dict)]
+    sections = schema.get("sections")
+    if isinstance(sections, list):
+        out: list[dict] = []
+        for sec in sections:
+            if isinstance(sec, dict) and isinstance(sec.get("fields"), list):
+                out.extend(f for f in sec["fields"] if isinstance(f, dict))
+        return out
+    return []
 
 
 def option_values(field: dict) -> list[str]:

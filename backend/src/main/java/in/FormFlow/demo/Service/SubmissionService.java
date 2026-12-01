@@ -434,23 +434,37 @@ public class SubmissionService {
 
     private static final Pattern EMAIL_PATTERN =
             Pattern.compile(
-                    "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\\\.[A-Za-z]{2,}$"
+                    "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
             );
 
     private static final Pattern PHONE_PATTERN =
-            Pattern.compile("^[+]?[0-9\\\\s\\\\-().]{7,20}$");
+            Pattern.compile("^[+]?[0-9\\s\\-().]{7,20}$");
 
-    // Extract every field from every section in the AI schema.
+    // Extract fields from either flat {"fields": [...]} or sectioned {"sections": [{"fields": [...]}]} schemas.
     private List<JsonNode> extractSchemaFields(JsonNode schema) {
 
         List<JsonNode> allFields = new ArrayList<>();
+
+        JsonNode flatFields = schema.get("fields");
+        if (flatFields != null) {
+            if (!flatFields.isArray()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Invalid fields in form schema"
+                );
+            }
+            for (JsonNode field : flatFields) {
+                allFields.add(field);
+            }
+            return allFields;
+        }
 
         JsonNode sections = schema.get("sections");
 
         if (sections == null || !sections.isArray()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Form schema must contain sections"
+                    "Form schema must contain fields or sections"
             );
         }
 
@@ -1059,6 +1073,7 @@ public class SubmissionService {
 
         return new AdminSubmissionResponse(
                 submission.getId(),
+                submission.getTrackingToken(),
                 submission.getAnswers(),
                 submission.getStatus(),
                 submission.getCategory(),

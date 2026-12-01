@@ -32,7 +32,10 @@ api.interceptors.response.use(
 
 export function normalizeRole(rawRole = "USER") {
   const cleaned = String(rawRole).replace(/^ROLE_/i, "").toUpperCase();
-  return cleaned === "ADMIN" ? "admin" : "user";
+  if (cleaned === "ADMIN") return "admin";
+  if (cleaned === "REVIEWER") return "reviewer";
+  if (cleaned === "SUPER_ADMIN") return "super_admin";
+  return "user";
 }
 
 export const authApi = {

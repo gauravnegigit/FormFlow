@@ -14,7 +14,7 @@ from typing import Literal, Optional
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import Field
 
-from client import _llm
+from client import _llm, invoke_structured_llm
 from schemas import CamelModel, option_values, schema_fields
 
 _CMP = {"EQUALS", "NOT_EQUALS", "GREATER_THAN", "GREATER_THAN_OR_EQUAL", "LESS_THAN", "LESS_THAN_OR_EQUAL"}
@@ -131,7 +131,7 @@ def generate_workflow(prompt_text: str, form_schema: dict, reviewers: list[dict]
         f"- {r['id']} | {r.get('name', '')} | {r.get('expertise') or ''}" for r in reviewers)
     chain = ChatPromptTemplate.from_messages(
         [("system", PLAN_PROMPT), ("human", "REQUEST:\n{req}\n\n{ctx}")]) | _llm().with_structured_output(WorkflowPlan)
-    plan = chain.invoke({"req": prompt_text, "ctx": ctx})
+    plan = invoke_structured_llm(chain, {"req": prompt_text, "ctx": ctx}, WorkflowPlan)
     return {"name": (name or plan.name or "Approval workflow").strip()[:255],
             "graph": build_graph(plan.steps, fields, ids)}
 

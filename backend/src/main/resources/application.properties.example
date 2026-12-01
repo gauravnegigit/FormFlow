@@ -31,7 +31,11 @@ jwt.expiration=${JWT_EXPIRATION_MS:86400000}
 jwt.expiration-ms=${JWT_EXPIRATION_MS:86400000}
 
 # CORS configuration (comma-separated origins via FRONTEND_ORIGIN; never uses '*')
-app.cors.allowed-origins=${FRONTEND_ORIGIN:http://localhost:5173}
+app.cors.allowed-origins=${FRONTEND_ORIGIN:http://localhost:5173,http://127.0.0.1:5173}
+
+# FastAPI AI Service integration (server-side proxy from /api/ai/**)
+ai.service.url=${AI_SERVICE_URL:http://localhost:8001}
+ai.service.api-key=${AI_SERVICE_KEY:}
 
 # Rate limiting configuration (single-instance in-memory windows)
 app.rate-limit.enabled=${RATE_LIMIT_ENABLED:true}

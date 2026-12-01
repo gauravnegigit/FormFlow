@@ -63,7 +63,7 @@ public class SecurityConfig {
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
-            @Value("${app.cors.allowed-origins:http://localhost:5173}") String allowedOrigins) {
+            @Value("${app.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173,http://localhost:5500,http://127.0.0.1:5500}") String allowedOrigins) {
         CorsConfiguration configuration = new CorsConfiguration();
         List<String> origins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
@@ -119,6 +119,7 @@ public class SecurityConfig {
 
                 .requestMatchers("/api/platform/**").hasRole("SUPER_ADMIN")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                .requestMatchers("/api/ai/**").hasRole("ADMIN")
                 .requestMatchers("/api/forms/**").hasRole("ADMIN")
                 .requestMatchers("/api/submissions/**").hasRole("ADMIN")
                 .requestMatchers("/api/reviewer/**").hasRole("REVIEWER")

@@ -4,7 +4,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Optional
 from pydantic import BaseModel, Field
-from client import _llm
+from client import _llm, invoke_structured_llm
 from langchain_core.prompts import ChatPromptTemplate
 
 class ExtractedField(BaseModel):
@@ -47,9 +47,15 @@ def extract_fields(document_text: str, expected_document_type: str , requested_f
         ("human", "Expected document type: {doc_type}\nRequested fields: {fields}\n\nDOCUMENT TEXT:\n{text}")])
     
     chain = prompt | _llm().with_structured_output(ExtractionResult)
-    return chain.invoke({"doc_type": expected_document_type,
-                    "fields": ", ".join(requested_fields),
-                    "text": document_text[:12000]})
+    return invoke_structured_llm(
+        chain,
+        {
+            "doc_type": expected_document_type,
+            "fields": ", ".join(requested_fields),
+            "text": document_text[:12000],
+        },
+        ExtractionResult,
+    )
 
 # ---------- comparison helpers ----------
 _DATE_FORMATS = ["%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d %b %Y", "%d %B %Y", "%d.%m.%Y", "%m/%d/%Y"]
