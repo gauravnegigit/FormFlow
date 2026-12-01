@@ -737,6 +737,7 @@
       submissionFormFilter: 'ALL',
       activeDrawerSubmissionId: null,
       publicFormValues: {},
+      publicFormErrors: {},
       publicSubmittedToken: null,
       trackQuery: '',
       reportFormId: 'ALL',
@@ -829,7 +830,8 @@
         placeholder: f.placeholder || '',
         required: Boolean(f.required),
         options: normalizeOptionList(f.options),
-        condition: f.condition || (Array.isArray(f.conditions) && f.conditions[0] ? f.conditions[0] : null)
+        condition: f.condition || (Array.isArray(f.conditions) && f.conditions[0] ? f.conditions[0] : null),
+        validation: (f.validation && typeof f.validation === 'object' && !Array.isArray(f.validation)) ? { ...f.validation } : {}
       }));
     }
 
@@ -865,6 +867,20 @@
             operator: f.condition.operator || 'equals',
             value: f.condition.value ?? ''
           };
+        }
+        if (f.validation && typeof f.validation === 'object') {
+          const v = {};
+          ['minLength', 'maxLength', 'minWords', 'maxWords', 'min', 'max'].forEach(k => {
+            if (f.validation[k] !== undefined && f.validation[k] !== null && f.validation[k] !== '' && !Number.isNaN(Number(f.validation[k]))) {
+              v[k] = Number(f.validation[k]);
+            }
+          });
+          if (f.validation.integerOnly) v.integerOnly = true;
+          if (f.validation.minDate) v.minDate = String(f.validation.minDate);
+          if (f.validation.maxDate) v.maxDate = String(f.validation.maxDate);
+          if (f.validation.pattern) v.pattern = String(f.validation.pattern);
+          if (f.validation.patternHint) v.patternHint = String(f.validation.patternHint);
+          if (Object.keys(v).length) out.validation = v;
         }
         return out;
       });
@@ -3458,6 +3474,14 @@
                     <input id="insp-label" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="text" value="${esc(selectedField.label)}" class="neo-input w-full px-3 py-2 text-sm" />
                   </div>
                   <div>
+                    <label class="block text-xs font-bold mb-1">Field Type</label>
+                    <select id="insp-type" data-form-id="${form.id}" data-field-id="${selectedField.id}" class="neo-input w-full px-3 py-2 text-sm font-semibold">
+                      ${BACKEND_FIELD_TYPES.map(ft => `
+                        <option value="${esc(ft.type)}" ${selectedField.type === ft.type ? 'selected' : ''}>${esc(ft.label)} (${esc(ft.type)})</option>
+                      `).join('')}
+                    </select>
+                  </div>
+                  <div>
                     <label class="block text-xs font-bold mb-1">Schema Key (snake_case)</label>
                     <input id="insp-key" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="text" value="${esc(selectedField.id)}" class="neo-input w-full px-3 py-2 text-xs font-mono" />
                   </div>
@@ -3474,6 +3498,78 @@
                     <div>
                       <label class="block text-xs font-bold mb-1">Options (comma-separated)</label>
                       <input id="insp-options" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="text" value="${esc((selectedField.options || []).join(', '))}" class="neo-input w-full px-3 py-2 text-sm" placeholder="Option A, Option B, Option C" />
+                    </div>
+                  ` : ''}
+
+                  <!-- Validation & Limits -->
+                  ${['text', 'textarea', 'email', 'phone', 'url', 'number', 'date', 'datetime'].includes(selectedField.type) ? `
+                    <div class="pt-4 border-t-2 border-dashed border-neutral-200 space-y-2.5">
+                      <div class="text-xs font-bold uppercase tracking-wider">Validation &amp; Limits</div>
+                      ${['text', 'textarea', 'email', 'phone', 'url'].includes(selectedField.type) ? `
+                        <div class="grid grid-cols-2 gap-2">
+                          <div>
+                            <label class="block text-[11px] font-bold mb-1">Min Chars</label>
+                            <input id="insp-min-len" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="number" min="0" value="${esc(selectedField.validation?.minLength ?? '')}" class="neo-input w-full px-2.5 py-1.5 text-xs" placeholder="e.g. 2" />
+                          </div>
+                          <div>
+                            <label class="block text-[11px] font-bold mb-1">Max Chars</label>
+                            <input id="insp-max-len" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="number" min="1" value="${esc(selectedField.validation?.maxLength ?? '')}" class="neo-input w-full px-2.5 py-1.5 text-xs" placeholder="e.g. 100" />
+                          </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                          <div>
+                            <label class="block text-[11px] font-bold mb-1">Min Words</label>
+                            <input id="insp-min-words" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="number" min="0" value="${esc(selectedField.validation?.minWords ?? '')}" class="neo-input w-full px-2.5 py-1.5 text-xs" placeholder="e.g. 1" />
+                          </div>
+                          <div>
+                            <label class="block text-[11px] font-bold mb-1">Max Words</label>
+                            <input id="insp-max-words" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="number" min="1" value="${esc(selectedField.validation?.maxWords ?? '')}" class="neo-input w-full px-2.5 py-1.5 text-xs" placeholder="e.g. 50" />
+                          </div>
+                        </div>
+                        <div>
+                          <label class="block text-[11px] font-bold mb-1">Format Preset / Regex Pattern</label>
+                          <select id="insp-pattern-preset" data-form-id="${form.id}" data-field-id="${selectedField.id}" class="neo-input w-full px-2.5 py-1.5 text-xs font-semibold mb-1.5">
+                            <option value="">Custom / None</option>
+                            <option value="^[A-Za-z\\s.'-]+$" ${selectedField.validation?.pattern === "^[A-Za-z\\s.'-]+$" ? 'selected' : ''}>Name (letters &amp; spaces only)</option>
+                            <option value="^[A-Za-z0-9\\s,./#-]+$" ${selectedField.validation?.pattern === "^[A-Za-z0-9\\s,./#-]+$" ? 'selected' : ''}>Address / Alphanumeric</option>
+                            <option value="^\\+?[0-9]{10,13}$" ${selectedField.validation?.pattern === "^\\+?[0-9]{10,13}$" ? 'selected' : ''}>Phone (10-13 digits)</option>
+                            <option value="^[A-Z0-9-]+$" ${selectedField.validation?.pattern === "^[A-Z0-9-]+$" ? 'selected' : ''}>Uppercase ID / Code</option>
+                          </select>
+                          <input id="insp-pattern" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="text" value="${esc(selectedField.validation?.pattern || '')}" class="neo-input w-full px-2.5 py-1.5 text-xs font-mono" placeholder="Regex e.g. ^[A-Za-z ]+$" />
+                        </div>
+                        <div>
+                          <label class="block text-[11px] font-bold mb-1">Format Error Message</label>
+                          <input id="insp-pattern-hint" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="text" value="${esc(selectedField.validation?.patternHint || '')}" class="neo-input w-full px-2.5 py-1.5 text-xs" placeholder="e.g. Only letters and spaces allowed" />
+                        </div>
+                      ` : ''}
+                      ${selectedField.type === 'number' ? `
+                        <div class="grid grid-cols-2 gap-2">
+                          <div>
+                            <label class="block text-[11px] font-bold mb-1">Min Value</label>
+                            <input id="insp-min-val" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="number" step="any" value="${esc(selectedField.validation?.min ?? '')}" class="neo-input w-full px-2.5 py-1.5 text-xs" placeholder="e.g. 0" />
+                          </div>
+                          <div>
+                            <label class="block text-[11px] font-bold mb-1">Max Value</label>
+                            <input id="insp-max-val" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="number" step="any" value="${esc(selectedField.validation?.max ?? '')}" class="neo-input w-full px-2.5 py-1.5 text-xs" placeholder="e.g. 100" />
+                          </div>
+                        </div>
+                        <label class="flex items-center gap-2 cursor-pointer select-none">
+                          <input id="insp-int-only" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="checkbox" ${selectedField.validation?.integerOnly ? 'checked' : ''} class="w-3.5 h-3.5 accent-[#111]" />
+                          <span class="text-xs font-bold">Whole numbers (integers) only</span>
+                        </label>
+                      ` : ''}
+                      ${['date', 'datetime'].includes(selectedField.type) ? `
+                        <div class="grid grid-cols-2 gap-2">
+                          <div>
+                            <label class="block text-[11px] font-bold mb-1">Min Date</label>
+                            <input id="insp-min-date" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="date" value="${esc(selectedField.validation?.minDate || '')}" class="neo-input w-full px-2 py-1.5 text-xs" />
+                          </div>
+                          <div>
+                            <label class="block text-[11px] font-bold mb-1">Max Date</label>
+                            <input id="insp-max-date" data-form-id="${form.id}" data-field-id="${selectedField.id}" type="date" value="${esc(selectedField.validation?.maxDate || '')}" class="neo-input w-full px-2 py-1.5 text-xs" />
+                          </div>
+                        </div>
+                      ` : ''}
                     </div>
                   ` : ''}
 
@@ -3837,6 +3933,101 @@
 
     // PAGE 8: PUBLIC FORM & CONFIRMATION (#/f/:slug)
 
+    function formatFieldLimitHint(field) {
+      const v = field?.validation || {};
+      const parts = [];
+      if (v.minLength !== undefined && v.minLength !== '') parts.push(`Min ${v.minLength} chars`);
+      if (v.maxLength !== undefined && v.maxLength !== '') parts.push(`Max ${v.maxLength} chars`);
+      if (v.minWords !== undefined && v.minWords !== '') parts.push(`Min ${v.minWords} words`);
+      if (v.maxWords !== undefined && v.maxWords !== '') parts.push(`Max ${v.maxWords} words`);
+      if (v.min !== undefined && v.min !== '' && v.max !== undefined && v.max !== '') parts.push(`Range: ${v.min} to ${v.max}`);
+      else if (v.min !== undefined && v.min !== '') parts.push(`Min: ${v.min}`);
+      else if (v.max !== undefined && v.max !== '') parts.push(`Max: ${v.max}`);
+      if (v.integerOnly) parts.push('Whole numbers only');
+      if (v.minDate || v.maxDate) parts.push(`Date: ${v.minDate || '...'} to ${v.maxDate || '...'}`);
+      if (v.patternHint) parts.push(v.patternHint);
+      return parts.join(' · ');
+    }
+
+    function validatePublicFieldValue(field, raw) {
+      const v = field?.validation || {};
+      const label = field.label || field.id;
+      const fType = (field.type || 'text').toLowerCase();
+
+      if (fType === 'checkbox' && (!field.options || field.options.length === 0)) {
+        if (field.required && raw !== true) return `${label} must be checked.`;
+        return null;
+      }
+      if (fType === 'multiselect' || fType === 'checkbox') {
+        const arr = Array.isArray(raw) ? raw : [];
+        if (field.required && arr.length === 0) return `Select at least one option for ${label}.`;
+        return null;
+      }
+
+      const str = (raw === undefined || raw === null) ? '' : String(raw).trim();
+      if (!str) {
+        return field.required ? `${label} is required.` : null;
+      }
+
+      if (fType === 'email') {
+        if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(str)) {
+          return `Enter a valid email address for ${label}.`;
+        }
+      } else if (fType === 'phone') {
+        const digits = str.replace(/[^0-9]/g, '');
+        if (!/^[+]?[0-9\s\-().]+$/.test(str) || digits.length < 7 || digits.length > 15) {
+          return `Enter a valid phone number (7–15 digits) for ${label}.`;
+        }
+      } else if (fType === 'url') {
+        try {
+          const u = new URL(str);
+          if (!['http:', 'https:'].includes(u.protocol)) throw new Error('protocol');
+        } catch (_e) {
+          return `Enter a valid http(s) URL for ${label}.`;
+        }
+      } else if (fType === 'number') {
+        const num = Number(str);
+        if (!Number.isFinite(num)) return `${label} must be a valid number.`;
+        if (v.integerOnly && !Number.isInteger(num)) return `${label} must be a whole number.`;
+        if (v.min !== undefined && v.min !== '' && num < Number(v.min)) return `${label} must be at least ${v.min}.`;
+        if (v.max !== undefined && v.max !== '' && num > Number(v.max)) return `${label} must be at most ${v.max}.`;
+      } else if (fType === 'date' || fType === 'datetime') {
+        const datePart = str.slice(0, 10);
+        const m = datePart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return `Enter a valid date for ${label}.`;
+        const yr = Number(m[1]);
+        if (yr < 1900 || yr > 2100) return `${label} year must be between 1900 and 2100.`;
+        if (v.minDate && datePart < v.minDate) return `${label} cannot be before ${v.minDate}.`;
+        if (v.maxDate && datePart > v.maxDate) return `${label} cannot be after ${v.maxDate}.`;
+      }
+
+      if (['text', 'textarea', 'email', 'phone', 'url'].includes(fType)) {
+        if (v.minLength !== undefined && v.minLength !== '' && str.length < Number(v.minLength)) {
+          return `${label} must be at least ${v.minLength} characters (currently ${str.length}).`;
+        }
+        if (v.maxLength !== undefined && v.maxLength !== '' && str.length > Number(v.maxLength)) {
+          return `${label} must be at most ${v.maxLength} characters (currently ${str.length}).`;
+        }
+        const words = str.split(/\s+/).filter(Boolean).length;
+        if (v.minWords !== undefined && v.minWords !== '' && words < Number(v.minWords)) {
+          return `${label} must have at least ${v.minWords} word(s) (currently ${words}).`;
+        }
+        if (v.maxWords !== undefined && v.maxWords !== '' && words > Number(v.maxWords)) {
+          return `${label} must have at most ${v.maxWords} word(s) (currently ${words}).`;
+        }
+        if (v.pattern) {
+          try {
+            const re = new RegExp(v.pattern);
+            if (!re.test(str)) {
+              return v.patternHint || `${label} format is invalid.`;
+            }
+          } catch (_e) {}
+        }
+      }
+
+      return null;
+    }
+
     function evalCondition(field, values) {
       if (!field.condition || !field.condition.dependsOn) return true;
       const targetVal = String(values[field.condition.dependsOn] || '').trim();
@@ -3954,24 +4145,29 @@
                 <p class="text-sm text-neutral-800">${esc(form.description)}</p>
               </div>
 
-              <form id="public-submit-form" data-form-id="${form.id}" data-form-slug="${esc(form.slug)}" class="p-6 sm:p-8 space-y-5">
+              <form id="public-submit-form" novalidate data-form-id="${form.id}" data-form-slug="${esc(form.slug)}" class="p-6 sm:p-8 space-y-5">
                 ${form.fields.map(f => {
                   const visible = evalCondition(f, state.publicFormValues);
                   if (!visible) return '';
                   const val = state.publicFormValues[f.id] ?? '';
+                  const fv = f.validation || {};
+                  const fieldErr = state.publicFormErrors?.[f.id] || '';
+                  const limitHint = formatFieldLimitHint(f);
+                  const errBorder = fieldErr ? 'border-[#FF4FA3] bg-[#FFD6E8]/20' : '';
+                  const lenAttrs = `${fv.minLength !== undefined && fv.minLength !== '' ? `minlength="${esc(fv.minLength)}"` : ''} ${fv.maxLength !== undefined && fv.maxLength !== '' ? `maxlength="${esc(fv.maxLength)}"` : ''}`;
                   let inputHtml = '';
 
                   if (f.type === 'textarea') {
-                    inputHtml = `<textarea name="${esc(f.id)}" data-pub-field="${esc(f.id)}" rows="3" ${f.required ? 'required' : ''} class="neo-input w-full p-3 text-sm" placeholder="${esc(f.placeholder || '')}">${esc(val)}</textarea>`;
+                    inputHtml = `<textarea name="${esc(f.id)}" data-pub-field="${esc(f.id)}" rows="3" ${lenAttrs} ${f.required ? 'required' : ''} class="neo-input w-full p-3 text-sm ${errBorder}" placeholder="${esc(f.placeholder || '')}">${esc(val)}</textarea>`;
                   } else if (f.type === 'select') {
                     inputHtml = `
-                      <select name="${esc(f.id)}" data-pub-field="${esc(f.id)}" ${f.required ? 'required' : ''} class="neo-input w-full px-3.5 py-2.5 text-sm font-medium">
+                      <select name="${esc(f.id)}" data-pub-field="${esc(f.id)}" ${f.required ? 'required' : ''} class="neo-input w-full px-3.5 py-2.5 text-sm font-medium ${errBorder}">
                         <option value="">Select an option...</option>
                         ${(f.options || []).map(o => `<option value="${esc(o)}" ${val === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}
                       </select>`;
                   } else if (f.type === 'checkbox' && (!f.options || f.options.length === 0)) {
                     inputHtml = `
-                      <label class="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border-2 border-[#111] bg-[#FDF7F4] cursor-pointer text-sm font-bold">
+                      <label class="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border-2 border-[#111] bg-[#FDF7F4] cursor-pointer text-sm font-bold ${errBorder}">
                         <input type="checkbox" data-pub-bool="${esc(f.id)}" ${val === true ? 'checked' : ''} class="w-4 h-4 accent-[#111]" />
                         <span>Yes, confirm ${esc(f.label)}</span>
                       </label>`;
@@ -3989,19 +4185,27 @@
                       </div>`;
                   } else if (f.type === 'file') {
                     inputHtml = `
-                      <div class="neo-input p-4 bg-[#FDF7F4] border-dashed text-center">
+                      <div class="neo-input p-4 bg-[#FDF7F4] border-dashed text-center ${errBorder}">
                         <input type="file" data-pub-file="${esc(f.id)}" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx" class="text-xs font-semibold" />
                         ${val ? `<div class="mt-2 text-xs font-mono font-bold text-[#6A38FF]">Selected: ${esc(val)}</div>` : `<div class="mt-1 text-[11px] text-neutral-500">Attach PDF or image (metadata saved with submission for reviewer verification)</div>`}
                       </div>`;
                   } else {
                     const htmlType = ['email', 'number', 'date', 'url'].includes(f.type) ? f.type : (f.type === 'datetime' ? 'datetime-local' : (f.type === 'phone' ? 'tel' : 'text'));
-                    inputHtml = `<input type="${htmlType}" ${f.type === 'number' ? 'step="any"' : ''} name="${esc(f.id)}" data-pub-field="${esc(f.id)}" value="${esc(val)}" ${f.required ? 'required' : ''} class="neo-input w-full px-3.5 py-2.5 text-sm" placeholder="${esc(f.placeholder || '')}" />`;
+                    const numAttrs = f.type === 'number'
+                      ? `step="${fv.integerOnly ? '1' : 'any'}" ${fv.min !== undefined && fv.min !== '' ? `min="${esc(fv.min)}"` : ''} ${fv.max !== undefined && fv.max !== '' ? `max="${esc(fv.max)}"` : ''}`
+                      : '';
+                    const dateAttrs = f.type === 'date'
+                      ? `min="${esc(fv.minDate || '1900-01-01')}" max="${esc(fv.maxDate || '2100-12-31')}"`
+                      : (f.type === 'datetime' ? `min="${esc((fv.minDate || '1900-01-01') + 'T00:00')}" max="${esc((fv.maxDate || '2100-12-31') + 'T23:59')}"` : '');
+                    inputHtml = `<input type="${htmlType}" ${numAttrs} ${dateAttrs} ${lenAttrs} name="${esc(f.id)}" data-pub-field="${esc(f.id)}" value="${esc(val)}" ${f.required ? 'required' : ''} class="neo-input w-full px-3.5 py-2.5 text-sm ${errBorder}" placeholder="${esc(f.placeholder || '')}" />`;
                   }
 
                   return `
                     <div>
                       <label class="block text-sm font-bold mb-1.5">${esc(f.label)}${f.required ? ' <span class="text-[#FF4FA3]">*</span>' : ''}</label>
                       ${inputHtml}
+                      ${limitHint ? `<div class="mt-1 text-[11px] font-semibold text-neutral-500">${esc(limitHint)}</div>` : ''}
+                      ${fieldErr ? `<div class="mt-1 text-xs font-bold text-[#FF4FA3]">${esc(fieldErr)}</div>` : ''}
                     </div>
                   `;
                 }).join('')}
@@ -5024,10 +5228,42 @@
       };
 
       bindInsp('insp-label', (fld, t) => { fld.label = t.value; });
+      bindInsp('insp-type', (fld, t) => {
+        fld.type = t.value;
+        if (['select', 'multiselect', 'checkbox'].includes(fld.type) && (!Array.isArray(fld.options) || !fld.options.length)) {
+          fld.options = ['Option 1', 'Option 2'];
+        }
+        fld.validation = {};
+        render();
+      });
       bindInsp('insp-key', (fld, t) => { fld.id = snakeCase(t.value); state.selectedFieldId = fld.id; });
       bindInsp('insp-placeholder', (fld, t) => { fld.placeholder = t.value; });
       bindInsp('insp-required', (fld, t) => { fld.required = t.checked; render(); });
       bindInsp('insp-options', (fld, t) => { fld.options = t.value.split(',').map(s => s.trim()).filter(Boolean); });
+      const ensureValObj = (fld) => { if (!fld.validation || typeof fld.validation !== 'object') fld.validation = {}; return fld.validation; };
+      bindInsp('insp-min-len', (fld, t) => { ensureValObj(fld).minLength = t.value === '' ? '' : Number(t.value); });
+      bindInsp('insp-max-len', (fld, t) => { ensureValObj(fld).maxLength = t.value === '' ? '' : Number(t.value); });
+      bindInsp('insp-min-words', (fld, t) => { ensureValObj(fld).minWords = t.value === '' ? '' : Number(t.value); });
+      bindInsp('insp-max-words', (fld, t) => { ensureValObj(fld).maxWords = t.value === '' ? '' : Number(t.value); });
+      bindInsp('insp-pattern-preset', (fld, t) => {
+        const v = ensureValObj(fld);
+        v.pattern = t.value;
+        const hints = {
+          "^[A-Za-z\\s.'-]+$": 'Only letters, spaces, periods, apostrophes, and hyphens allowed.',
+          "^[A-Za-z0-9\\s,./#-]+$": 'Only letters, numbers, spaces, and , . / # - allowed.',
+          "^\\+?[0-9]{10,13}$": 'Enter a valid 10 to 13 digit phone number.',
+          "^[A-Z0-9-]+$": 'Use uppercase letters, numbers, and hyphens only.'
+        };
+        if (t.value && hints[t.value]) v.patternHint = hints[t.value];
+        render();
+      });
+      bindInsp('insp-pattern', (fld, t) => { ensureValObj(fld).pattern = t.value; });
+      bindInsp('insp-pattern-hint', (fld, t) => { ensureValObj(fld).patternHint = t.value; });
+      bindInsp('insp-min-val', (fld, t) => { ensureValObj(fld).min = t.value === '' ? '' : Number(t.value); });
+      bindInsp('insp-max-val', (fld, t) => { ensureValObj(fld).max = t.value === '' ? '' : Number(t.value); });
+      bindInsp('insp-int-only', (fld, t) => { ensureValObj(fld).integerOnly = t.checked; });
+      bindInsp('insp-min-date', (fld, t) => { ensureValObj(fld).minDate = t.value; });
+      bindInsp('insp-max-date', (fld, t) => { ensureValObj(fld).maxDate = t.value; });
       bindInsp('insp-cond-field', (fld, t) => {
         fld.condition = t.value ? { dependsOn: t.value, operator: 'equals', value: '' } : null;
         render();
@@ -5785,6 +6021,9 @@
         const evt = el.tagName === 'SELECT' ? 'change' : 'input';
         el.addEventListener(evt, () => {
           state.publicFormValues[el.dataset.pubField] = el.value;
+          if (state.publicFormErrors && state.publicFormErrors[el.dataset.pubField]) {
+            delete state.publicFormErrors[el.dataset.pubField];
+          }
           if (el.tagName === 'SELECT') render();
         });
       });
@@ -5792,6 +6031,9 @@
       document.querySelectorAll('[data-pub-bool]').forEach(cb => {
         cb.addEventListener('change', () => {
           state.publicFormValues[cb.dataset.pubBool] = cb.checked;
+          if (state.publicFormErrors && state.publicFormErrors[cb.dataset.pubBool]) {
+            delete state.publicFormErrors[cb.dataset.pubBool];
+          }
         });
       });
 
@@ -5800,12 +6042,18 @@
           const key = cb.dataset.pubMulti;
           const curr = Array.isArray(state.publicFormValues[key]) ? state.publicFormValues[key] : [];
           state.publicFormValues[key] = cb.checked ? [...new Set([...curr, cb.value])] : curr.filter(v => v !== cb.value);
+          if (state.publicFormErrors && state.publicFormErrors[key]) {
+            delete state.publicFormErrors[key];
+          }
         });
       });
 
       document.querySelectorAll('[data-pub-file]').forEach(inp => {
         inp.addEventListener('change', () => {
           state.publicFormValues[inp.dataset.pubFile] = inp.files[0]?.name || 'uploaded_document.pdf';
+          if (state.publicFormErrors && state.publicFormErrors[inp.dataset.pubFile]) {
+            delete state.publicFormErrors[inp.dataset.pubFile];
+          }
           render();
         });
       });
@@ -5816,6 +6064,20 @@
         const slug = pubForm.dataset.formSlug;
         const form = getFormBySlug(slug) || (state.loadedPublicForms[slug]?.id ? state.loadedPublicForms[slug] : null) || getFormById(pubForm.dataset.formId);
         if (!form) return;
+
+        const fieldErrors = {};
+        for (const f of form.fields) {
+          if (!evalCondition(f, state.publicFormValues)) continue;
+          const errMsg = validatePublicFieldValue(f, state.publicFormValues[f.id]);
+          if (errMsg) fieldErrors[f.id] = errMsg;
+        }
+        state.publicFormErrors = fieldErrors;
+        const errorKeys = Object.keys(fieldErrors);
+        if (errorKeys.length) {
+          showToast(fieldErrors[errorKeys[0]], 'pink');
+          render();
+          return;
+        }
 
         if (isLiveMode()) {
           const payloadAnswers = {};
@@ -5843,6 +6105,7 @@
             });
             state.recentTokens = FLUXIA_API.getRecentTokens();
             state.publicFormValues = {};
+            state.publicFormErrors = {};
             state.publicSubmittedToken = created.trackingToken;
             showToast('Form submitted! Tracking token saved.', 'lime');
             render();
