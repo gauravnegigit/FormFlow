@@ -1,7 +1,6 @@
-
 package in.FormFlow.demo.dto.auth;
 
-import in.FormFlow.demo.Entity.enums.UserRole;
+import in.FormFlow.demo.enums.UserRole;
 import java.util.UUID;
 
 public record AuthResponse(
@@ -10,5 +9,7 @@ public record AuthResponse(
         UUID userId,
         String name,
         String email,
-        UserRole role
+        UserRole role,
+        UUID organizationId,
+        String organizationName
 ) {}

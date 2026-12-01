@@ -1,12 +1,23 @@
 .env
 .env.*
+!.env.example
+*.env
 target/
 .idea/
 .vscode/
 *.class
 *.log
+<<<<<<< HEAD
 # Spring Boot secrets
 backend/src/main/resources/application.properties
 **/node_modules/
 **/dist/
 .env
+=======
+# Spring Boot secrets / local overrides
+backend/src/main/resources/application.properties
+backend/src/main/resources/application-local.properties
+backend/src/main/resources/application-local.yml
+backend/src/main/resources/application-secrets.properties
+backend/src/main/resources/application-secrets.yml
+>>>>>>> 3faee1ed3aaf0765babc80691bea1a91cbccfd2f
