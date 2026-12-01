@@ -25,7 +25,9 @@ function getRecentTokens() {
 
 function addRecentToken(entry) {
   try {
-    const curr = getRecentTokens().filter((x) => x.token !== entry.token);
+    const key = entry?.trackingToken || entry?.token;
+    if (!key) return;
+    const curr = getRecentTokens().filter((x) => (x.trackingToken || x.token) !== key);
     curr.unshift(entry);
     localStorage.setItem(FLUXIA_CONFIG.RECENT_TOKENS_KEY, JSON.stringify(curr.slice(0, 10)));
   } catch (e) {}
