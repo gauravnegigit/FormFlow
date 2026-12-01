@@ -95,7 +95,7 @@ def load_and_validate_config() -> AIServiceConfig:
     if not groq_api_key:
         raise RuntimeError("Missing required GROQ_API_KEY environment variable.")
 
-    ai_service_key = (os.getenv("AI_SERVICE_KEY") or "").strip()
+    ai_service_key = (os.getenv("AI_SERVICE_KEY") or "change-me").strip()
     if not ai_service_key or ai_service_key == INSECURE_DEFAULT_API_KEY:
         raise RuntimeError(
             "Missing or insecure AI_SERVICE_KEY environment variable. "

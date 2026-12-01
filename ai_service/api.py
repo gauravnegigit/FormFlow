@@ -236,7 +236,7 @@ def gen_report(
 
 @app.post("/ai/detect-duplicates")
 def detect_duplicates(req: DuplicateCheckRequest, x_api_key: Optional[str] = Header(None)):
-    auth(x_api_key)
+    _auth: None = Depends(require_api_key),
     res = find_duplicates(
         new=req.submission,
         existing=req.existing,
@@ -249,13 +249,13 @@ def detect_duplicates(req: DuplicateCheckRequest, x_api_key: Optional[str] = Hea
 
 @app.post("/ai/route-submission")
 def route(req: RouteSubmissionRequest, x_api_key: Optional[str] = Header(None)) -> dict[str, Any]:
-    auth(x_api_key)
+    _auth: None = Depends(require_api_key),
     return route_submission(**req.model_dump())
 
 
 @app.post("/ai/generate-workflow")
 def gen_workflow(req: GenerateWorkflowRequest, x_api_key: Optional[str] = Header(None)) -> dict[str, Any]:
-    auth(x_api_key)
+    _auth: None = Depends(require_api_key),
     try:
         return generate_workflow(req.prompt, req.form_schema, req.reviewers, req.name)
     except ValueError as e:
@@ -264,7 +264,7 @@ def gen_workflow(req: GenerateWorkflowRequest, x_api_key: Optional[str] = Header
 
 @app.post("/ai/generate-report")
 def gen_report(req: GenerateReportRequest, x_api_key: Optional[str] = Header(None)) -> dict[str, Any]:
-    auth(x_api_key)
+    _auth: None = Depends(require_api_key),
     try:
         return to_json(generate_report(req.submissions, req.form_title, req.period))
     except ValueError as e:
