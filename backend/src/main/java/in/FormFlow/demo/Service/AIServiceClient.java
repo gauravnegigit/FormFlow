@@ -97,14 +97,23 @@ public class AIServiceClient {
             MultipartFile file,
             String documentType,
             String formData) throws Exception {
+        String filename = file.getOriginalFilename() != null
+                ? file.getOriginalFilename()
+                : "document";
+        return verifyDocumentBytes(file.getBytes(), filename, documentType, formData);
+    }
 
-        ByteArrayResource resource = new ByteArrayResource(
-                file.getBytes()) {
+    @SuppressWarnings("rawtypes")
+    public Map verifyDocumentBytes(
+            byte[] fileBytes,
+            String filename,
+            String documentType,
+            String formData) {
+
+        ByteArrayResource resource = new ByteArrayResource(fileBytes) {
             @Override
             public String getFilename() {
-                return file.getOriginalFilename() != null
-                        ? file.getOriginalFilename()
-                        : "document";
+                return (filename != null && !filename.isBlank()) ? filename : "document";
             }
         };
 

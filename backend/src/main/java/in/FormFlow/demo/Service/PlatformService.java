@@ -38,14 +38,17 @@ public class PlatformService {
     private final OrganizationRepository organizationRepository;
     private final AdminInvitationRepository adminInvitationRepository;
     private final UserRepository userRepository;
+    private final EmailService emailService;
 
     public PlatformService(
             OrganizationRepository organizationRepository,
             AdminInvitationRepository adminInvitationRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            EmailService emailService) {
         this.organizationRepository = organizationRepository;
         this.adminInvitationRepository = adminInvitationRepository;
         this.userRepository = userRepository;
+        this.emailService = emailService;
     }
 
     @Transactional
@@ -90,6 +93,25 @@ public class PlatformService {
                 ? request.expiresInHours()
                 : DEFAULT_EXPIRY_HOURS;
 
+        String invitedEmail = (request != null && request.invitedEmail() != null && !request.invitedEmail().isBlank())
+                ? request.invitedEmail().trim().toLowerCase(java.util.Locale.ROOT)
+                : null;
+
+        if (invitedEmail != null) {
+            if (userRepository.existsByEmailIgnoreCase(invitedEmail)) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "A user with this email is already registered"
+                );
+            }
+            if (adminInvitationRepository.existsByInvitedEmailIgnoreCase(invitedEmail)) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "An admin invitation has already been sent to this email address"
+                );
+            }
+        }
+
         String rawToken = TokenHashUtils.generateRawToken();
         String tokenHash = TokenHashUtils.sha256Hex(rawToken);
         LocalDateTime expiresAt = LocalDateTime.now().plusHours(expiryHours);
@@ -97,13 +119,24 @@ public class PlatformService {
         AdminInvitation invitation = new AdminInvitation();
         invitation.setOrganization(organization);
         invitation.setCreatedBy(superAdmin);
+        invitation.setInvitedEmail(invitedEmail);
         invitation.setTokenHash(tokenHash);
         invitation.setExpiresAt(expiresAt);
 
         AdminInvitation saved = adminInvitationRepository.save(invitation);
 
-        log.info("Admin invitation generated id={} organizationId={} expiresAt={}",
-                saved.getId(), organization.getId(), saved.getExpiresAt());
+        boolean emailSent = false;
+        if (invitedEmail != null) {
+            emailSent = emailService.sendAdminInvitationEmail(
+                    invitedEmail,
+                    organization.getName(),
+                    rawToken,
+                    saved.getExpiresAt()
+            );
+        }
+
+        log.info("Admin invitation generated id={} organizationId={} invitedEmail={} emailSent={} expiresAt={}",
+                saved.getId(), organization.getId(), invitedEmail, emailSent, saved.getExpiresAt());
 
         return new AdminInvitationResponse(
                 saved.getId(),
@@ -111,7 +144,9 @@ public class PlatformService {
                 organization.getName(),
                 rawToken,
                 saved.getExpiresAt(),
-                saved.getCreatedAt()
+                saved.getCreatedAt(),
+                invitedEmail,
+                emailSent
         );
     }
 

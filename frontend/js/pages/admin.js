@@ -15,7 +15,14 @@ function renderPlatformPage() {
           <div class="font-bold text-sm">Single-Use Admin Invitation Created</div>
           <button id="dismiss-invite-banner" class="text-xs font-bold underline">Dismiss</button>
         </div>
-        <div class="text-xs mb-2">Share this token or direct sign-up URL with the Organization Admin (expires ${esc((inv.expiresAt || '').slice(0, 16).replace('T', ' '))}):</div>
+        <div class="text-xs mb-2">
+          ${inv.invitedEmail
+            ? (inv.emailSent
+              ? `<strong>Email sent to ${esc(inv.invitedEmail)}</strong> with the single-use token &amp; invite link.`
+              : `Invitation created for <strong>${esc(inv.invitedEmail)}</strong> (configure Gmail SMTP env vars to auto-send email).`)
+            : 'Share this token or direct sign-up URL with the Organization Admin'}
+          (expires ${esc((inv.expiresAt || '').slice(0, 16).replace('T', ' '))}):
+        </div>
         <div class="bg-white border-2 border-[#111] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 mb-2">
           <code class="font-mono text-xs font-bold break-all">${esc(inv.invitationToken)}</code>
           <button data-copy-text="${esc(inv.invitationToken)}" class="neo-btn-sm bg-[#111] text-white px-3 py-1 text-xs font-bold">Copy Token</button>
@@ -264,7 +271,7 @@ function renderAdminDashboard() {
                     <tr class="hover:bg-[#FDF7F4] transition-colors">
                       <td class="px-4 py-3.5">
                         <div class="font-bold">${esc(form?.title || 'Form')}</div>
-                        <div class="text-xs font-mono text-[#6A38FF]">${esc(s.trackingToken)}</div>
+                        <div class="text-xs font-mono font-bold text-[#6A38FF]" title="${esc(s.trackingToken)}">${esc(formatShortToken(s.trackingToken))}</div>
                       </td>
                       <td class="px-4 py-3.5">
                         <div class="font-semibold">${esc(s.submitterName)}</div>

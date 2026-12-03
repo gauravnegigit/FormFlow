@@ -119,7 +119,9 @@ public class SecurityConfig {
 
                 .requestMatchers("/api/platform/**").hasRole("SUPER_ADMIN")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/ai/verify-document", "/api/ai/detect-duplicates").hasAnyRole("ADMIN", "REVIEWER")
                 .requestMatchers("/api/ai/**").hasRole("ADMIN")
+                .requestMatchers("/api/files/**").hasAnyRole("ADMIN", "REVIEWER")
                 .requestMatchers("/api/forms/**").hasRole("ADMIN")
                 .requestMatchers("/api/submissions/**").hasRole("ADMIN")
                 .requestMatchers("/api/reviewer/**").hasRole("REVIEWER")

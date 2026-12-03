@@ -416,7 +416,7 @@ function bindEvents() {
       try {
         const inv = await FLUXIA_API.createAdminInvitation(orgId, invitedEmail || null, 48);
         state.lastGeneratedInvite = inv;
-        showToast('Single-use admin invitation generated!', 'lime');
+        showToast(inv.emailSent ? `Invite created & emailed to ${invitedEmail}!` : 'Single-use admin invitation generated!', 'lime');
         render();
       } catch (err) {
         showToast(err.message || 'Failed to generate invitation', 'pink');
@@ -598,23 +598,41 @@ function bindEvents() {
     render();
   });
 
+  // Helper to create field from palette type with clean sequential IDs (e.g. email, email_2, file_1, file_2)
+  const createFieldFromType = (type, existingFields = []) => {
+    const meta = BACKEND_FIELD_TYPES.find(t => t.type === type);
+    if (!meta) return null;
+    const usedIds = new Set((existingFields || []).map(fld => fld.id));
+    let id = meta.type;
+    if (meta.type === 'file') {
+      let n = 1;
+      while (usedIds.has(`file_${n}`)) n++;
+      id = `file_${n}`;
+    } else if (usedIds.has(id)) {
+      let n = 2;
+      while (usedIds.has(`${meta.type}_${n}`)) n++;
+      id = `${meta.type}_${n}`;
+    }
+    return {
+      id,
+      label: meta.label,
+      type: meta.type,
+      placeholder: '',
+      required: false,
+      options: ['select', 'multiselect', 'checkbox'].includes(meta.type) ? ['Option 1', 'Option 2'] : [],
+      condition: null
+    };
+  };
+
   document.querySelectorAll('[data-add-field]').forEach(btn => {
     btn.addEventListener('click', () => {
       const f = getFormById(btn.dataset.formId);
-      const meta = BACKEND_FIELD_TYPES.find(t => t.type === btn.dataset.addField);
-      if (!f || !meta) return;
-      const id = `${meta.type}_${Date.now() % 1000}`;
-      f.fields.push({
-        id,
-        label: meta.label,
-        type: meta.type,
-        placeholder: '',
-        required: false,
-        options: ['select', 'multiselect', 'checkbox'].includes(meta.type) ? ['Option 1', 'Option 2'] : [],
-        condition: null
-      });
-      state.selectedFieldId = id;
-      showToast(`Added ${meta.label} field`, 'lime');
+      if (!f) return;
+      const nf = createFieldFromType(btn.dataset.addField, f.fields);
+      if (!nf) return;
+      f.fields.push(nf);
+      state.selectedFieldId = nf.id;
+      showToast(`Added ${nf.label} field`, 'lime');
       render();
     });
   });
@@ -716,21 +734,6 @@ function bindEvents() {
     });
   });
 
-  // Helper to create field from palette type
-  const createFieldFromType = (type) => {
-    const meta = BACKEND_FIELD_TYPES.find(t => t.type === type);
-    if (!meta) return null;
-    return {
-      id: `${meta.type}_${Date.now() % 1000}`,
-      label: meta.label,
-      type: meta.type,
-      placeholder: '',
-      required: false,
-      options: ['select', 'multiselect', 'checkbox'].includes(meta.type) ? ['Option 1', 'Option 2'] : [],
-      condition: null
-    };
-  };
-
   // Helper to apply a workflow block kind onto a form
   const addWorkflowBlock = (formId, kind, insertIdx = null) => {
     const f = getFormById(formId);
@@ -795,7 +798,7 @@ function bindEvents() {
       const targetIdx = Number(el.dataset.fieldIdx);
       if (!f) return;
       if (state.dragPayload.source === 'field-palette') {
-        const nf = createFieldFromType(state.dragPayload.type);
+        const nf = createFieldFromType(state.dragPayload.type, f.fields);
         if (nf) {
           f.fields.splice(targetIdx, 0, nf);
           state.selectedFieldId = nf.id;
@@ -828,7 +831,7 @@ function bindEvents() {
       e.preventDefault();
       fieldDropZone.classList.remove('drop-zone-active');
       const f = getFormById(fieldDropZone.dataset.fieldDropZone);
-      const nf = createFieldFromType(state.dragPayload.type);
+      const nf = f ? createFieldFromType(state.dragPayload.type, f.fields) : null;
       if (f && nf) {
         f.fields.push(nf);
         state.selectedFieldId = nf.id;
@@ -1285,7 +1288,16 @@ function bindEvents() {
 
   // Submissions Filters & Drawer
   const subSearch = document.getElementById('sub-search-input');
-  if (subSearch) subSearch.addEventListener('input', (e) => { state.submissionSearch = e.target.value; render(); });
+  if (subSearch) subSearch.addEventListener('input', (e) => {
+    const pos = e.target.selectionStart ?? e.target.value.length;
+    state.submissionSearch = e.target.value;
+    render();
+    const nextInp = document.getElementById('sub-search-input');
+    if (nextInp) {
+      nextInp.focus();
+      nextInp.setSelectionRange(pos, pos);
+    }
+  });
 
   const refreshSubsBtn = document.getElementById('refresh-submissions-btn');
   if (refreshSubsBtn) refreshSubsBtn.addEventListener('click', () => syncBackendData());
@@ -1352,14 +1364,54 @@ function bindEvents() {
     el.addEventListener('click', async () => {
       state.activeDrawerSubmissionId = el.dataset.openDrawer;
       render();
-      if (isLiveMode() && isAdmin()) {
+      if (isLiveMode() && (isAdmin() || isReviewer())) {
         const sub = state.submissions.find(s => s.id === state.activeDrawerSubmissionId);
-        if (sub && !sub.workflowHistory) {
-          try {
-            sub.workflowHistory = await FLUXIA_API.getSubmissionWorkflowHistory(sub.id);
-            render();
-          } catch (_ignored) {}
+        if (sub) {
+          let changed = false;
+          if (!sub.files) {
+            try {
+              sub.files = await FLUXIA_API.listSubmissionFiles(sub.id);
+              changed = true;
+            } catch (_ignored) {}
+          }
+          if (isAdmin() && !sub.workflowHistory) {
+            try {
+              sub.workflowHistory = await FLUXIA_API.getSubmissionWorkflowHistory(sub.id);
+              changed = true;
+            } catch (_ignored) {}
+          }
+          if (changed) render();
         }
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-download-file]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      try {
+        const blob = await FLUXIA_API.downloadFileBlob(btn.dataset.downloadFile);
+        const url = URL.createObjectURL(blob);
+        window.open(url, '_blank', 'noopener');
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch (err) {
+        showToast(err.message || 'Could not open file', 'pink');
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-verify-attached-file]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const sub = state.submissions.find(s => s.id === btn.dataset.subId);
+      if (!sub) return;
+      try {
+        showToast('Running AI OCR verification on uploaded file...', 'cyan');
+        const res = await FLUXIA_API.verifyStoredFileOcr(btn.dataset.verifyAttachedFile, btn.dataset.docType || '');
+        sub.verification = res;
+        saveSubmissionInsightCache(sub);
+        showToast(`OCR Verification completed (${Math.round((res.confidence || 0) * 100)}% confidence)!`, 'lime');
+        render();
+      } catch (err) {
+        showToast(err.message || 'OCR verification failed', 'pink');
       }
     });
   });
@@ -1393,18 +1445,32 @@ function bindEvents() {
     if (!sub) return;
     const form = getFormById(sub.formId);
     const others = state.submissions.filter(s => s.formId === sub.formId && s.id !== sub.id);
-    const idFields = (form?.fields || []).filter(f => ['email', 'phone'].includes(f.type) || f.id.includes('number')).map(f => f.id);
-    const fuzzyFields = (form?.fields || []).filter(f => f.type === 'text').map(f => f.id);
+    const answerKeys = Object.keys(sub.answers || {});
+    const idFields = form?.fields?.length
+      ? form.fields.filter(f => ['email', 'phone'].includes(f.type) || f.id.includes('number')).map(f => f.id)
+      : answerKeys.filter(k => /email|phone|mobile|roll|number|id|aadhaar|pan/i.test(k));
+    const fuzzyFields = form?.fields?.length
+      ? form.fields.filter(f => f.type === 'text').map(f => f.id)
+      : answerKeys.filter(k => !idFields.includes(k) && typeof (sub.answers || {})[k] === 'string');
     try {
       const res = await FLUXIA_API.aiDetectDuplicates({
-        submission: { id: sub.id, data: sub.answers || {}, file_hashes: [] },
-        existing: others.map(o => ({ id: o.id, data: o.answers || {}, file_hashes: [] })),
+        submission: {
+          id: sub.id,
+          data: sub.answers || {},
+          file_hashes: (sub.files || []).map(f => f.sha256Hash).filter(Boolean)
+        },
+        existing: others.map(o => ({
+          id: o.id,
+          data: o.answers || {},
+          file_hashes: (o.files || []).map(f => f.sha256Hash).filter(Boolean)
+        })),
         identifier_fields: idFields,
         fuzzy_fields: fuzzyFields,
         threshold: 0.75
       });
       sub.duplicates = res.matches || [];
       sub.duplicateFlag = sub.duplicates.length > 0;
+      saveSubmissionInsightCache(sub);
       showToast(sub.duplicateFlag ? `Found ${sub.duplicates.length} potential duplicate(s)!` : 'No duplicates found.', sub.duplicateFlag ? 'pink' : 'lime');
       render();
     } catch (err) {
@@ -1436,6 +1502,7 @@ function bindEvents() {
         reason: (res.reasons || []).join(' ')
       };
       if (res.category) sub.category = res.category;
+      saveSubmissionInsightCache(sub);
       showToast('AI routing recommendation ready!', 'lime');
       render();
     } catch (err) {
@@ -1457,6 +1524,7 @@ function bindEvents() {
       showToast('Running AI OCR verification...', 'cyan');
       const res = await FLUXIA_API.aiVerifyDocument(file, docType, sub.answers || {});
       sub.verification = res;
+      saveSubmissionInsightCache(sub);
       showToast(`OCR Verification completed (${Math.round((res.confidence || 0) * 100)}% confidence)!`, 'lime');
       render();
     } catch (err) {
@@ -1540,7 +1608,15 @@ function bindEvents() {
 
   document.querySelectorAll('[data-pub-file]').forEach(inp => {
     inp.addEventListener('change', () => {
-      state.publicFormValues[inp.dataset.pubFile] = inp.files[0]?.name || 'uploaded_document.pdf';
+      const file = inp.files?.[0] || null;
+      state.publicFormFiles = state.publicFormFiles || {};
+      if (file) {
+        state.publicFormFiles[inp.dataset.pubFile] = file;
+        state.publicFormValues[inp.dataset.pubFile] = file.name;
+      } else {
+        delete state.publicFormFiles[inp.dataset.pubFile];
+        delete state.publicFormValues[inp.dataset.pubFile];
+      }
       if (state.publicFormErrors && state.publicFormErrors[inp.dataset.pubFile]) {
         delete state.publicFormErrors[inp.dataset.pubFile];
       }
@@ -1587,7 +1663,17 @@ function bindEvents() {
         }
       }
       try {
-        const created = await FLUXIA_API.submitPublicForm(form.slug, payloadAnswers);
+        const uploadedFileIds = [];
+        const fileEntries = Object.entries(state.publicFormFiles || {}).filter(([, f]) => f instanceof File);
+        if (fileEntries.length) {
+          showToast(`Uploading ${fileEntries.length} document(s)...`, 'cyan');
+          for (const [fieldId, fileObj] of fileEntries) {
+            const uploaded = await FLUXIA_API.uploadPublicFile(form.slug, fieldId, fileObj);
+            if (uploaded?.id) uploadedFileIds.push(uploaded.id);
+            payloadAnswers[fieldId] = uploaded?.fileName || fileObj.name;
+          }
+        }
+        const created = await FLUXIA_API.submitPublicForm(form.slug, payloadAnswers, null, uploadedFileIds);
         FLUXIA_API.addRecentToken({
           trackingToken: created.trackingToken,
           formTitle: form.title,
@@ -1595,6 +1681,7 @@ function bindEvents() {
         });
         state.recentTokens = FLUXIA_API.getRecentTokens();
         state.publicFormValues = {};
+        state.publicFormFiles = {};
         state.publicFormErrors = {};
         state.publicSubmittedToken = created.trackingToken;
         showToast('Form submitted! Tracking token saved.', 'lime');

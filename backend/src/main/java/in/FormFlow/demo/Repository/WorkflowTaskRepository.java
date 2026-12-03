@@ -98,4 +98,6 @@ public interface WorkflowTaskRepository extends JpaRepository<WorkflowTask, UUID
             @Param("submissionId") UUID submissionId,
             @Param("status") WorkflowTaskStatus status
     );
+
+    boolean existsByWorkflowInstance_Submission_IdAndReviewer_Id(UUID submissionId, UUID reviewerId);
 }

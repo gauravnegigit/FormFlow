@@ -99,7 +99,7 @@ function renderWorkflowDragStudio(form) {
 
   const nodeTag = (kind) => {
     if (kind === 'trigger') return { label: 'START', bg: '#111111', text: '#FFFFFF', sub: '#D7F542' };
-    if (kind === 'ai_ocr') return { label: 'AI OCR · /ai/verify-document', bg: '#D7F542', text: '#111111', sub: '#111111' };
+    if (kind === 'ai_ocr') return { label: 'AI OCR VERIFICATION', bg: '#D7F542', text: '#111111', sub: '#111111' };
     if (kind === 'dup_guard') return { label: 'DUPLICATE GUARD', bg: '#FFD166', text: '#111111', sub: '#111111' };
     if (kind === 'rule') return { label: 'CONDITION', bg: '#8FE3FF', text: '#111111', sub: '#111111' };
     return { label: 'REVIEWER STAGE', bg: '#FFFFFF', text: '#111111', sub: '#525252' };
@@ -143,10 +143,10 @@ function renderWorkflowDragStudio(form) {
       </div>
     ` : ''}
 
-    <!-- AI Workflow Generator Strip (/ai/generate-workflow) -->
+    <!-- AI Workflow Generator Strip -->
     <div class="neo-card bg-[#111] text-white p-3.5 mb-5 flex flex-col md:flex-row gap-2.5 items-center">
       <div class="flex items-center gap-2 text-xs font-bold text-[#D7F542] shrink-0">
-        <i data-lucide="sparkles" class="w-4 h-4"></i> POST /api/ai/generate-workflow:
+        <i data-lucide="sparkles" class="w-4 h-4"></i> AI Workflow Generator:
       </div>
       <input id="wf-ai-prompt" type="text" class="neo-input flex-1 w-full px-3.5 py-2 text-xs sm:text-sm text-[#111]" placeholder="e.g. Route amount >= 50000 to senior reviewer first, then compliance reviewer..." />
       <button id="wf-ai-btn" data-form-id="${form.id}" class="neo-pill bg-[#FF4FA3] text-white px-4 py-2 text-xs font-bold shrink-0">Generate Graph</button>

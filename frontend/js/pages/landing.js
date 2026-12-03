@@ -243,7 +243,7 @@ function renderLandingPage() {
       <section class="px-5 sm:px-8 lg:px-12 pt-16 w-full">
         <div class="neo-card bg-[#111] text-white p-6 sm:p-8 flex flex-col lg:flex-row gap-6 items-center justify-between">
           <div class="max-w-md">
-            <span class="inline-block text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#D7F542] text-[#111] mb-3">AI Service · /ai/generate-form</span>
+            <span class="inline-block text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#D7F542] text-[#111] mb-3">AI Form Studio</span>
             <h2 class="text-3xl font-bold leading-tight mb-2">Describe a form. Let AI draft the schema.</h2>
             <p class="text-sm text-neutral-300">Powered by your FastAPI AI service—generates structured fields, validations, and conditional rules straight into the drag-and-drop builder.</p>
           </div>
@@ -533,7 +533,7 @@ function renderApplicantPortalPage() {
                   <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FDF7F4] border-2 border-[#111]">
                     <div class="min-w-0">
                       <div class="font-bold text-xs truncate">${esc(t.formTitle || 'Application')}</div>
-                      <div class="text-[11px] font-mono text-[#6A38FF] truncate">${esc(t.trackingToken)}</div>
+                      <div class="text-[11px] font-mono font-bold text-[#6A38FF] truncate" title="${esc(t.trackingToken)}">${esc(formatShortToken(t.trackingToken))}</div>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
                       <button type="button" data-copy-text="${esc(t.trackingToken)}" class="neo-btn-sm bg-white px-2.5 py-1 text-[11px] font-bold">Copy</button>

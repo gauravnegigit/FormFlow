@@ -76,8 +76,8 @@ function renderSubmissionsPage(scopedFormId) {
               const conf = s.verification ? Math.round(s.verification.confidence * 100) : null;
               return `
                 <tr data-open-drawer="${s.id}" class="hover:bg-[#FDF7F4] cursor-pointer transition-colors">
-                  <td class="px-4 py-3.5 font-mono font-bold text-xs text-[#6A38FF]">
-                    ${esc(s.trackingToken || s.displayId)}
+                  <td class="px-4 py-3.5 font-mono font-bold text-xs text-[#6A38FF]" title="${esc(s.trackingToken || s.displayId)}">
+                    ${esc(formatShortToken(s.trackingToken || s.displayId))}
                     ${s.workflowTaskId ? `<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-[#D7F542] text-[#111] border border-[#111]">TASK</span>` : ''}
                   </td>
                   <td class="px-4 py-3.5 font-bold">${esc(s.formTitle || form?.title || 'Form')}</td>
@@ -335,7 +335,7 @@ function renderTrackPage(tokenParam) {
     <div class="max-w-3xl mx-auto">
       <div class="text-center mb-8">
         <div class="inline-flex items-center gap-2">
-          <span class="text-xs font-bold uppercase tracking-widest px-3 py-1 rounded-full bg-[#8FE3FF] border-2 border-[#111]">GET /api/submissions/track/{token}</span>
+          <span class="text-xs font-bold uppercase tracking-widest px-3 py-1 rounded-full bg-[#8FE3FF] border-2 border-[#111]">Live Submission Tracker</span>
           <button data-nav="#/help" title="Tracking Guide" class="w-7 h-7 rounded-full border-2 border-[#111] bg-white text-xs font-bold hover:bg-[#D7F542]">?</button>
         </div>
         <h1 class="text-4xl font-bold mt-4 mb-2">Track your <span class="highlight-pill">submission.</span></h1>
@@ -351,7 +351,7 @@ function renderTrackPage(tokenParam) {
         <div class="flex flex-wrap items-center justify-center gap-2 mb-6 text-xs">
           <span class="text-neutral-500 font-semibold">Recent IDs:</span>
           ${recentTokens.map(t => `
-            <button type="button" data-try-token="${esc(t.trackingToken)}" class="font-mono font-bold px-2.5 py-1 rounded-full bg-white border border-[#111] hover:bg-[#D7F542]">${esc(t.trackingToken.slice(0, 14))}...</button>
+            <button type="button" data-try-token="${esc(t.trackingToken)}" title="${esc(t.trackingToken)}" class="font-mono font-bold px-2.5 py-1 rounded-full bg-white border border-[#111] hover:bg-[#D7F542]">${esc(formatShortToken(t.trackingToken))}</button>
           `).join('')}
         </div>
       ` : ''}

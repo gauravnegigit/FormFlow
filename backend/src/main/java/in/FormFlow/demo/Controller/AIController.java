@@ -31,6 +31,7 @@ public class AIController {
     }
 
     // Verify uploaded documents
+    @PreAuthorize("hasAnyRole('ADMIN', 'REVIEWER')")
     @PostMapping(
         value = "/verify-document",
         consumes = "multipart/form-data"
@@ -47,6 +48,7 @@ public class AIController {
     }
 
     // Detect duplicate submissions
+    @PreAuthorize("hasAnyRole('ADMIN', 'REVIEWER')")
     @PostMapping("/detect-duplicates")
     public ResponseEntity<Map> detectDuplicates(
             @RequestBody Map<String, Object> request) {

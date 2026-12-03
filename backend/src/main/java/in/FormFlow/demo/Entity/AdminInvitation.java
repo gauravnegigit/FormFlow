@@ -27,6 +27,9 @@ public class AdminInvitation {
     @JoinColumn(name = "created_by", nullable = false)
     private User createdBy;
 
+    @Column(name = "invited_email", unique = true, length = 255)
+    private String invitedEmail;
+
     @Column(name = "token_hash", nullable = false, unique = true, length = 64)
     private String tokenHash;
 

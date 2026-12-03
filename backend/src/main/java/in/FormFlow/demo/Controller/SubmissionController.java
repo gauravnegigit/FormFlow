@@ -6,7 +6,9 @@ import in.FormFlow.demo.dto.form.CreateSubmissionRequest;
 import in.FormFlow.demo.dto.form.PublicSubmissionTrackResponse;
 import in.FormFlow.demo.dto.form.SubmissionDetailResponse;
 import in.FormFlow.demo.dto.form.SubmissionResponse;
+import in.FormFlow.demo.dto.form.UploadedFileResponse;
 import in.FormFlow.demo.enums.SubmissionStatus;
+import in.FormFlow.demo.Service.FileStorageService;
 import in.FormFlow.demo.Service.SubmissionService;
 
 import jakarta.validation.Valid;
@@ -18,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.UUID;
 
@@ -26,9 +29,23 @@ import java.util.UUID;
 public class SubmissionController {
 
     private final SubmissionService submissionService;
+    private final FileStorageService fileStorageService;
 
-    public SubmissionController(SubmissionService submissionService) {
+    public SubmissionController(
+            SubmissionService submissionService,
+            FileStorageService fileStorageService) {
         this.submissionService = submissionService;
+        this.fileStorageService = fileStorageService;
+    }
+
+    @PostMapping(value = "/public/{slug}/upload", consumes = "multipart/form-data")
+    public ResponseEntity<UploadedFileResponse> uploadPublicFile(
+            @PathVariable("slug") String slug,
+            @RequestParam("fieldId") String fieldId,
+            @RequestParam("file") MultipartFile file) {
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(fileStorageService.storePublicUpload(slug, fieldId, file));
     }
 
     @PostMapping("/public/{slug}")

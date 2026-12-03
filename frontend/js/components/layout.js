@@ -314,8 +314,8 @@ function renderDrawer() {
         <div class="flex items-start justify-between gap-3 pb-4 border-b-2 border-[#111]">
           <div>
             <div class="flex items-center flex-wrap gap-2 mb-1">
-              <span class="font-mono text-xs font-bold text-[#6A38FF]">${esc(sub.trackingToken)}</span>
-              <button type="button" data-copy-text="${esc(sub.trackingToken)}" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-[#111] hover:bg-[#D7F542]">Copy ID</button>
+              <span class="font-mono text-xs font-bold text-[#6A38FF]" title="${esc(sub.trackingToken)}">${esc(formatShortToken(sub.trackingToken))}</span>
+              <button type="button" data-copy-text="${esc(sub.trackingToken)}" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-[#111] hover:bg-[#D7F542]">Copy Full ID</button>
               ${statusBadge(sub.status)}
             </div>
             <h2 class="text-2xl font-bold">${esc(sub.formTitle || form?.title || 'Submission')}</h2>
@@ -329,15 +329,10 @@ function renderDrawer() {
         <!-- Live AI Tools Bar for ADMIN & REVIEWER -->
         ${(admin || reviewer) && isLiveMode() ? `
           <div class="neo-card bg-[#111] text-white p-4 space-y-3">
-            <div class="text-xs font-bold uppercase tracking-wider text-[#D7F542]">AI Review Assistants (FastAPI via Spring Boot)</div>
+            <div class="text-xs font-bold uppercase tracking-wider text-[#D7F542]">AI Review Assistants</div>
             <div class="flex flex-wrap gap-2">
               <button id="drawer-ai-dup-btn" data-sub-id="${sub.id}" class="neo-btn-sm bg-[#FFD166] text-[#111] px-3 py-1.5 text-xs font-bold">Check Duplicates</button>
               ${admin ? `<button id="drawer-ai-route-btn" data-sub-id="${sub.id}" class="neo-btn-sm bg-[#8FE3FF] text-[#111] px-3 py-1.5 text-xs font-bold">AI Route Suggest</button>` : ''}
-            </div>
-            <div class="pt-2 border-t border-white/20 flex flex-wrap items-center gap-2">
-              <input id="drawer-verify-doc-type" type="text" value="Supporting Document" class="neo-input px-2.5 py-1.5 text-xs text-[#111] w-36" placeholder="Doc type" />
-              <input id="drawer-verify-file" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt,.docx" class="text-xs flex-1 min-w-[140px]" />
-              <button id="drawer-ai-verify-btn" data-sub-id="${sub.id}" class="neo-btn-sm bg-[#D7F542] text-[#111] px-3 py-1.5 text-xs font-bold">Verify Doc</button>
             </div>
           </div>
         ` : ''}
@@ -349,7 +344,7 @@ function renderDrawer() {
               <i data-lucide="copy-check" class="w-4 h-4"></i> AI Duplicate Detection Alert
             </div>
             ${sub.duplicates.map(d => `
-              <div class="text-xs font-semibold">Matches <strong>${esc(d.submission_id || d.submissionId)}</strong> (${Math.round((d.score || 0) * 100)}% similarity): ${esc((d.reasons || []).join(', '))}</div>
+              <div class="text-xs font-semibold">Matches <strong>${esc(formatDuplicateMatchLabel(d))}</strong> (${Math.round((d.score || 0) * 100)}% similarity): ${esc((d.reasons || []).map(r => formatDuplicateReason(r, form)).join(', '))}</div>
             `).join('')}
           </div>
         ` : ''}
@@ -383,7 +378,32 @@ function renderDrawer() {
             <div class="flex flex-wrap gap-1.5">
               ${(v.matched || []).map(f => `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#D7F542] border border-[#111]">✓ ${esc(f)}</span>`).join('')}
             </div>
-            ${(v.fileHash || v.file_hash) ? `<div class="text-[10px] font-mono text-neutral-500 mt-2">SHA-256: ${esc(v.fileHash || v.file_hash)}</div>` : ''}
+          </div>
+        ` : ''}
+
+        <!-- Attached Uploaded Files -->
+        ${(sub.files && sub.files.length) ? `
+          <div class="neo-card bg-white p-4">
+            <div class="text-xs font-bold uppercase tracking-wider text-neutral-500 mb-3">Uploaded Documents (${sub.files.length})</div>
+            <div class="space-y-2">
+              ${sub.files.map(f => {
+                const rawKey = f.fieldId || 'document';
+                const cleanKey = rawKey.replace(/_\d{3,}$/, '');
+                const fieldLabel = (form?.fields || []).find(fld => fld.id === rawKey)?.label
+                  || (cleanKey === 'file' ? 'Document Upload' : cleanKey.replace(/_/g, ' '));
+                return `
+                <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FDF7F4] border-2 border-[#111]">
+                  <div class="min-w-0">
+                    <div class="font-bold text-xs truncate">${esc(f.fileName)}</div>
+                    <div class="text-[10px] font-mono text-neutral-500">${esc(fieldLabel)} · ${Math.max(1, Math.round((f.fileSize || 0) / 1024))} KB</div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" data-download-file="${esc(f.id)}" data-filename="${esc(f.fileName)}" class="neo-btn-sm bg-white px-2.5 py-1 text-[11px] font-bold">View</button>
+                    ${(admin || reviewer) && isLiveMode() ? `<button type="button" data-verify-attached-file="${esc(f.id)}" data-doc-type="${esc(fieldLabel)}" data-sub-id="${esc(sub.id)}" class="neo-btn-sm bg-[#D7F542] px-2.5 py-1 text-[11px] font-bold">Verify OCR</button>` : ''}
+                  </div>
+                </div>`;
+              }).join('')}
+            </div>
           </div>
         ` : ''}
 
@@ -391,12 +411,15 @@ function renderDrawer() {
         <div class="neo-card bg-white p-4">
           <div class="text-xs font-bold uppercase tracking-wider text-neutral-500 mb-3">Submitted Answers</div>
           <div class="divide-y divide-neutral-200">
-            ${Object.entries(sub.answers || {}).map(([k, val]) => `
+            ${Object.entries(sub.answers || {}).map(([k, val]) => {
+              const cleanKey = k.replace(/_\d{3,}$/, '');
+              const fieldLabel = (form?.fields || []).find(fld => fld.id === k)?.label || cleanKey.replace(/_/g, ' ');
+              return `
               <div class="py-2 flex justify-between gap-4 text-sm">
-                <span class="text-neutral-600 font-medium">${esc(k.replace(/_/g, ' '))}</span>
+                <span class="text-neutral-600 font-medium">${esc(fieldLabel)}</span>
                 <span class="font-bold text-right break-all">${esc(Array.isArray(val) ? val.join(', ') : val)}</span>
-              </div>
-            `).join('')}
+              </div>`;
+            }).join('')}
           </div>
         </div>
 

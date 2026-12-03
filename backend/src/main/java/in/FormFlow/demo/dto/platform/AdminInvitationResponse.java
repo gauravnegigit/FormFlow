@@ -9,5 +9,17 @@ public record AdminInvitationResponse(
         String organizationName,
         String invitationToken,
         LocalDateTime expiresAt,
-        LocalDateTime createdAt
-) {}
+        LocalDateTime createdAt,
+        String invitedEmail,
+        boolean emailSent
+) {
+    public AdminInvitationResponse(
+            UUID id,
+            UUID organizationId,
+            String organizationName,
+            String invitationToken,
+            LocalDateTime expiresAt,
+            LocalDateTime createdAt) {
+        this(id, organizationId, organizationName, invitationToken, expiresAt, createdAt, null, false);
+    }
+}

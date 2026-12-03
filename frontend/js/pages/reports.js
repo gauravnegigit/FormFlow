@@ -14,7 +14,7 @@ function renderReportsPage() {
   const content = `
     <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
       <div>
-        <div class="text-xs font-bold uppercase tracking-widest text-neutral-500 mb-1">● POST /api/ai/generate-report</div>
+        <div class="text-xs font-bold uppercase tracking-widest text-neutral-500 mb-1">● EXECUTIVE INSIGHTS</div>
         <h1 class="text-3xl font-bold">AI Analytics & <span class="highlight-pill">Executive Report</span></h1>
       </div>
       <div class="flex flex-wrap gap-2 items-center">

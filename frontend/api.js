@@ -187,11 +187,11 @@ window.FLUXIA_API = {
       body: JSON.stringify({ name, description }),
     }),
 
-  createAdminInvitation: (organizationId, email = null, expiresInHours = 48) =>
+  createAdminInvitation: (organizationId, invitedEmail = null, expiresInHours = 48) =>
     apiRequest(`/api/platform/organizations/${encodeURIComponent(organizationId)}/invitations`, {
       method: "POST",
       body: JSON.stringify({
-        ...(email ? { email } : {}),
+        ...(invitedEmail ? { invitedEmail } : {}),
         expiresInHours,
       }),
     }),
@@ -236,13 +236,56 @@ window.FLUXIA_API = {
   closeForm: (id) =>
     apiRequest(`/api/forms/${encodeURIComponent(id)}/close`, { method: "PATCH" }),
 
-  // --- Submissions & Public Tracking ---
-  submitPublicForm: (slug, answers, category = null) =>
+  // --- Submissions, Uploaded Files & Public Tracking ---
+  uploadPublicFile: async (slug, fieldId, file) => {
+    const fd = new FormData();
+    fd.append("fieldId", fieldId);
+    fd.append("file", file);
+    const res = await fetch(
+      `${FLUXIA_CONFIG.API_BASE_URL}/api/submissions/public/${encodeURIComponent(slug)}/upload`,
+      { method: "POST", body: fd }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      let msg = errText;
+      try {
+        const parsed = JSON.parse(errText);
+        msg = parsed.message || parsed.error || errText;
+      } catch (e) {}
+      throw new Error(msg || `Upload failed (${res.status})`);
+    }
+    return res.json();
+  },
+
+  submitPublicForm: (slug, answers, category = null, fileIds = []) =>
     apiRequest(`/api/submissions/public/${encodeURIComponent(slug)}`, {
       method: "POST",
       skipAuth: true,
-      body: JSON.stringify(category ? { answers, category } : { answers }),
+      body: JSON.stringify({
+        answers,
+        ...(category ? { category } : {}),
+        ...(Array.isArray(fileIds) && fileIds.length ? { fileIds } : {}),
+      }),
     }),
+
+  listSubmissionFiles: (submissionId) =>
+    apiRequest(`/api/files/submission/${encodeURIComponent(submissionId)}`),
+
+  downloadFileBlob: async (fileId) => {
+    const token = getAuthToken();
+    const res = await fetch(`${FLUXIA_CONFIG.API_BASE_URL}/api/files/${encodeURIComponent(fileId)}/download`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error(`Failed to download file (${res.status})`);
+    return res.blob();
+  },
+
+  verifyStoredFileOcr: (fileId, documentType = "") => {
+    const qs = documentType ? `?document_type=${encodeURIComponent(documentType)}` : "";
+    return apiRequest(`/api/files/${encodeURIComponent(fileId)}/verify-ocr${qs}`, {
+      method: "POST",
+    });
+  },
 
   trackSubmission: (trackingToken) =>
     apiRequest(`/api/submissions/track/${encodeURIComponent(trackingToken)}`, {

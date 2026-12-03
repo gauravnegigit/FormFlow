@@ -18,6 +18,8 @@ public interface AdminInvitationRepository extends JpaRepository<AdminInvitation
 
     Optional<AdminInvitation> findByTokenHash(String tokenHash);
 
+    boolean existsByInvitedEmailIgnoreCase(String invitedEmail);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM AdminInvitation a JOIN FETCH a.organization WHERE a.tokenHash = :tokenHash")
     Optional<AdminInvitation> findForUpdateByTokenHash(@Param("tokenHash") String tokenHash);

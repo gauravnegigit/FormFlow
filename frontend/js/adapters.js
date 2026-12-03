@@ -412,9 +412,49 @@ async function loadTrackStatus(token) {
   render();
 }
 
+const AI_INSIGHTS_STORAGE_KEY = 'fluxia_ai_insights_v1';
+
+function loadSubmissionInsightCache() {
+  try {
+    return JSON.parse(localStorage.getItem(AI_INSIGHTS_STORAGE_KEY) || '{}') || {};
+  } catch (_e) {
+    return {};
+  }
+}
+
+function saveSubmissionInsightCache(sub) {
+  if (!sub || !sub.id) return;
+  try {
+    const cache = loadSubmissionInsightCache();
+    cache[sub.id] = {
+      verification: sub.verification,
+      duplicates: sub.duplicates,
+      duplicateFlag: sub.duplicateFlag,
+      aiRouting: sub.aiRouting
+    };
+    localStorage.setItem(AI_INSIGHTS_STORAGE_KEY, JSON.stringify(cache));
+  } catch (_e) {}
+}
+
+function mergeCachedSubmissionInsights(nextSubs, prevSubs) {
+  const prevById = new Map((prevSubs || []).map(s => [s.id, s]));
+  const stored = loadSubmissionInsightCache();
+  return (nextSubs || []).map(s => {
+    const prev = prevById.get(s.id) || stored[s.id];
+    if (!prev) return s;
+    if (prev.verification !== undefined) s.verification = prev.verification;
+    if (prev.duplicates !== undefined) s.duplicates = prev.duplicates;
+    if (prev.duplicateFlag !== undefined) s.duplicateFlag = prev.duplicateFlag;
+    if (prev.aiRouting !== undefined) s.aiRouting = prev.aiRouting;
+    if (prev.files !== undefined) s.files = prev.files;
+    return s;
+  });
+}
+
 async function syncBackendData() {
   if (!isLiveMode() || !state.user || state.isSyncing) return;
   state.isSyncing = true;
+  const prevSubmissions = state.submissions || [];
   try {
     if (state.user.role === 'SUPER_ADMIN') {
       const orgPage = await FLUXIA_API.listOrganizations();
@@ -452,7 +492,7 @@ async function syncBackendData() {
           } catch (_noDraft) {}
         }
       }));
-      state.submissions = allSubs;
+      state.submissions = mergeCachedSubmissionInsights(allSubs, prevSubmissions);
     } else if (state.user.role === 'REVIEWER') {
       const [pendingTasks, approvedTasks, rejectedTasks, legacySubs] = await Promise.all([
         FLUXIA_API.listReviewerWorkflowTasks('PENDING'),
@@ -472,7 +512,10 @@ async function syncBackendData() {
         }
       });
       const mappedLegacy = (legacySubs || []).map(s => normalizeBackendSubmission(s, s.formId));
-      state.submissions = [...mappedTasks, ...mappedLegacy.filter(s => !seenTaskSubIds.has(s.id))];
+      state.submissions = mergeCachedSubmissionInsights(
+        [...mappedTasks, ...mappedLegacy.filter(s => !seenTaskSubIds.has(s.id))],
+        prevSubmissions
+      );
     }
   } catch (err) {
     if (err.status === 401) {
@@ -535,6 +578,35 @@ function nowStamp() {
   const d = new Date();
   const pad = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatShortToken(val, prefix = 'TRK') {
+  const s = String(val || '').trim();
+  if (!s) return '—';
+  if (/^TRK-/i.test(s)) return s;
+  const clean = s.replace(/-/g, '').slice(0, 8).toUpperCase();
+  return prefix ? `${prefix}-${clean}` : clean;
+}
+
+function formatDuplicateReason(reason, form = null) {
+  let out = String(reason || '').trim().replace(/_/g, ' ');
+  if (!out) return '';
+  if (form && Array.isArray(form.fields)) {
+    form.fields.forEach(f => {
+      if (f.id && f.label) {
+        const escapedKey = f.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        out = out.replace(new RegExp(`\\b${escapedKey}\\b`, 'gi'), f.label);
+      }
+    });
+  }
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
+function formatDuplicateMatchLabel(dup) {
+  const rawId = dup?.submission_id || dup?.submissionId || '';
+  const matchSub = state.submissions.find(x => x.id === rawId);
+  const shortId = formatShortToken(rawId, 'SUB');
+  return matchSub ? `${matchSub.submitterName} (${shortId})` : shortId;
 }
 
 function showToast(message, tone = 'lime') {

@@ -11,14 +11,15 @@ const BACKEND_FIELD_TYPES = [
   { type: 'url', label: 'Website URL', icon: 'link', color: '#FFD166' },
   { type: 'checkbox', label: 'Checkbox', icon: 'check-square', color: '#FFD6E8' },
   { type: 'select', label: 'Dropdown', icon: 'chevron-down-circle', color: '#D7F542' },
-  { type: 'multiselect', label: 'Multi-Select', icon: 'list-checks', color: '#8FE3FF' }
+  { type: 'multiselect', label: 'Multi-Select', icon: 'list-checks', color: '#8FE3FF' },
+  { type: 'file', label: 'Document Upload', icon: 'file-up', color: '#FFD166' }
 ];
 
     const WORKFLOW_BLOCKS = [
-  { kind: 'ai_ocr', name: 'AI OCR Verification', icon: 'scan-text', color: '#D7F542', desc: 'POST /ai/verify-document — extract & compare fields' },
-  { kind: 'dup_guard', name: 'Duplicate Guard', icon: 'copy-check', color: '#FFD166', desc: 'POST /ai/detect-duplicates — hash & fuzzy match' },
-  { kind: 'route_rule', name: 'AI Reviewer Routing', icon: 'git-fork', color: '#8FE3FF', desc: 'POST /ai/route-submission — match to open reviewer' },
-  { kind: 'review_stage', name: 'Reviewer Decision', icon: 'user-check', color: '#FFD6E8', desc: 'Final Approve or Reject with rejectionReason' }
+  { kind: 'ai_ocr', name: 'AI OCR Verification', icon: 'scan-text', color: '#D7F542', desc: 'AI Document OCR — extract & compare fields' },
+  { kind: 'dup_guard', name: 'Duplicate Guard', icon: 'copy-check', color: '#FFD166', desc: 'Duplicate Guard — hash & similarity check' },
+  { kind: 'route_rule', name: 'AI Reviewer Routing', icon: 'git-fork', color: '#8FE3FF', desc: 'AI Reviewer Routing — match to open reviewer' },
+  { kind: 'review_stage', name: 'Reviewer Decision', icon: 'user-check', color: '#FFD6E8', desc: 'Final Approve or Reject with reviewer notes' }
 ];
 
 const STATUS_META = {
@@ -358,6 +359,7 @@ const state = {
   submissionFormFilter: 'ALL',
   activeDrawerSubmissionId: null,
   publicFormValues: {},
+  publicFormFiles: {},
   publicFormErrors: {},
   publicSubmittedToken: null,
   trackQuery: '',
@@ -384,6 +386,7 @@ function resetWorkspaceState(forDemo = false) {
   state.loadedPublicForms = {};
   state.currentPublicSlug = null;
   state.publicFormValues = {};
+  state.publicFormFiles = {};
   state.publicSubmittedToken = null;
   state.trackResult = null;
   state.trackError = '';

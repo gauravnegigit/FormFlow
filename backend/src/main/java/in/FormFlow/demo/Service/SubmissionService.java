@@ -56,6 +56,8 @@ public class SubmissionService {
     private final WorkflowInstanceRepository workflowInstanceRepository;
     private final WorkflowTaskRepository workflowTaskRepository;
     private final WorkflowEngineService workflowEngineService;
+    private final FileStorageService fileStorageService;
+    private final EmailService emailService;
 
     public SubmissionService(
             FormRepository formRepository,
@@ -63,7 +65,9 @@ public class SubmissionService {
             UserRepository userRepository,
             WorkflowInstanceRepository workflowInstanceRepository,
             WorkflowTaskRepository workflowTaskRepository,
-            WorkflowEngineService workflowEngineService) {
+            WorkflowEngineService workflowEngineService,
+            FileStorageService fileStorageService,
+            EmailService emailService) {
 
         this.formRepository = formRepository;
         this.submissionRepository = submissionRepository;
@@ -71,6 +75,8 @@ public class SubmissionService {
         this.workflowInstanceRepository = workflowInstanceRepository;
         this.workflowTaskRepository = workflowTaskRepository;
         this.workflowEngineService = workflowEngineService;
+        this.fileStorageService = fileStorageService;
+        this.emailService = emailService;
     }
 
     @Transactional
@@ -108,7 +114,13 @@ public class SubmissionService {
 
         Submission saved = submissionRepository.saveAndFlush(submission);
 
+        fileStorageService.attachFilesToSubmission(saved, request.fileIds());
         workflowEngineService.startWorkflowIfPublished(saved);
+
+        String applicantEmail = extractApplicantEmail(form.getSchema(), answers);
+        if (applicantEmail != null) {
+            emailService.sendSubmissionConfirmation(applicantEmail, form.getTitle(), saved.getTrackingToken());
+        }
 
         return new SubmissionResponse(
                 saved.getId(),
@@ -116,6 +128,30 @@ public class SubmissionService {
                 saved.getTrackingToken(),
                 saved.getSubmittedAt()
         );
+    }
+
+    private String extractApplicantEmail(JsonNode schema, JsonNode answers) {
+        if (answers == null || !answers.isObject()) {
+            return null;
+        }
+        if (schema != null && schema.has("fields") && schema.get("fields").isArray()) {
+            for (JsonNode f : schema.get("fields")) {
+                if (f.has("type") && "email".equalsIgnoreCase(f.get("type").asString()) && f.has("id")) {
+                    String fid = f.get("id").asString();
+                    if (answers.has(fid) && answers.get(fid).isString()) {
+                        String val = answers.get(fid).asString().trim();
+                        if (val.contains("@")) return val;
+                    }
+                }
+            }
+        }
+        for (String key : List.of("email", "contact_email", "applicant_email")) {
+            if (answers.has(key) && answers.get(key).isString()) {
+                String val = answers.get(key).asString().trim();
+                if (val.contains("@")) return val;
+            }
+        }
+        return null;
     }
 
     @Transactional(readOnly = true)
