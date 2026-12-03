@@ -16,7 +16,6 @@ class CommonIssue(CamelModel):
     description: str = Field(description="One sentence explaining the issue and why it occurs.")
 
 class NarrativeReport(CamelModel):
-    executive_summary: str = Field(description="2-3 sentences covering volume, approval rate and backlog.")
     common_issues: list[CommonIssue] = Field(description="At most 5 themes, ordered by count, highest first.")
     observations: list[str] = Field(description="Factual trends visible in the data. Empty list if data is limited.")
     recommendations: list[str] = Field(description="Actionable steps, e.g. add a validation rule or clarify a field label.")

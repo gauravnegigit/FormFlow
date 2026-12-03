@@ -1,0 +1,203 @@
+{
+    "title": "JEE Main Application Form",
+    "description": "Draft form to collect personal details and JEE Main percentile scores and ranks across subjects, along with category-specific rank.",
+    "sections": [
+        {
+            "id": "personal_information",
+            "title": "Personal Information",
+            "description": null,
+            "fields": [
+                {
+                    "id": "full_name",
+                    "label": "Full Name",
+                    "type": "text",
+                    "required": true,
+                    "options": [],
+                    "validations": [],
+                    "conditions": []
+                },
+                {
+                    "id": "date_of_birth",
+                    "label": "Date of Birth",
+                    "type": "date",
+                    "required": true,
+                    "options": [],
+                    "validations": [],
+                    "conditions": []
+                },
+                {
+                    "id": "email_address",
+                    "label": "Email Address",
+                    "type": "email",
+                    "required": true,
+                    "options": [],
+                    "validations": [
+                        {
+                            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                            "allowed_file_types": [],
+                            "max_file_size_mb": null
+                        }
+                    ],
+                    "conditions": []
+                },
+                {
+                    "id": "phone_number",
+                    "label": "Phone Number",
+                    "type": "phone",
+                    "required": true,
+                    "options": [],
+                    "validations": [
+                        {
+                            "pattern": "^\\+?[0-9]{7,15}$",
+                            "allowed_file_types": [],
+                            "max_file_size_mb": null
+                        }
+                    ],
+                    "conditions": []
+                },
+                {
+                    "id": "mailing_address",
+                    "label": "Mailing Address",
+                    "type": "textarea",
+                    "required": false,
+                    "options": [],
+                    "validations": [],
+                    "conditions": []
+                }
+            ]
+        },
+        {
+            "id": "academic_scores",
+            "title": "Academic Scores",
+            "description": null,
+            "fields": [
+                {
+                    "id": "physics_percentile",
+                    "label": "Physics Percentile Score",
+                    "type": "number",
+                    "required": true,
+                    "options": [],
+                    "validations": [
+                        {
+                            "pattern": "^(100(\\.0+)?|[0-9]{1,2}(\\.\\d+)?)$",
+                            "allowed_file_types": [],
+                            "max_file_size_mb": null
+                        }
+                    ],
+                    "conditions": []
+                },
+                {
+                    "id": "physics_rank",
+                    "label": "Physics Rank",
+                    "type": "number",
+                    "required": true,
+                    "options": [],
+                    "validations": [],
+                    "conditions": []
+                },
+                {
+                    "id": "chemistry_percentile",
+                    "label": "Chemistry Percentile Score",
+                    "type": "number",
+                    "required": true,
+                    "options": [],
+                    "validations": [
+                        {
+                            "pattern": "^(100(\\.0+)?|[0-9]{1,2}(\\.\\d+)?)$",
+                            "allowed_file_types": [],
+                            "max_file_size_mb": null
+                        }
+                    ],
+                    "conditions": []
+                },
+                {
+                    "id": "chemistry_rank",
+                    "label": "Chemistry Rank",
+                    "type": "number",
+                    "required": true,
+                    "options": [],
+                    "validations": [],
+                    "conditions": []
+                },
+                {
+                    "id": "mathematics_percentile",
+                    "label": "Mathematics Percentile Score",
+                    "type": "number",
+                    "required": true,
+                    "options": [],
+                    "validations": [
+                        {
+                            "pattern": "^(100(\\.0+)?|[0-9]{1,2}(\\.\\d+)?)$",
+                            "allowed_file_types": [],
+                            "max_file_size_mb": null
+                        }
+                    ],
+                    "conditions": []
+                },
+                {
+                    "id": "mathematics_rank",
+                    "label": "Mathematics Rank",
+                    "type": "number",
+                    "required": true,
+                    "options": [],
+                    "validations": [],
+                    "conditions": []
+                }
+            ]
+        },
+        {
+            "id": "category_details",
+            "title": "Category Details",
+            "description": null,
+            "fields": [
+                {
+                    "id": "category",
+                    "label": "Category",
+                    "type": "select",
+                    "required": true,
+                    "options": [
+                        {
+                            "label": "General",
+                            "value": "general"
+                        },
+                        {
+                            "label": "OBC",
+                            "value": "obc"
+                        },
+                        {
+                            "label": "SC",
+                            "value": "sc"
+                        },
+                        {
+                            "label": "ST",
+                            "value": "st"
+                        },
+                        {
+                            "label": "Other",
+                            "value": "other"
+                        }
+                    ],
+                    "validations": [],
+                    "conditions": []
+                },
+                {
+                    "id": "category_rank",
+                    "label": "Rank Within Selected Category",
+                    "type": "number",
+                    "required": true,
+                    "options": [],
+                    "validations": [],
+                    "conditions": [
+                        {
+                            "depends_on": "category",
+                            "operator": "not_empty",
+                            "value": null
+                        }
+                    ]
+                }
+            ]
+        }
+    ],
+    "settings": {},
+    "version": "1.0"
+}
