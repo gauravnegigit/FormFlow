@@ -5,8 +5,12 @@
  * server-side to FastAPI ai_service (http://localhost:8001) using X-API-Key.
  */
 
+const DEFAULT_API_BASE_URL = ["localhost", "127.0.0.1"].includes(window.location.hostname)
+  ? "http://localhost:8080"
+  : "https://formflow-backend-rkcw.onrender.com";
+
 const FLUXIA_CONFIG = {
-  API_BASE_URL: localStorage.getItem("fluxia_api_base_url") || "http://localhost:8080",
+  API_BASE_URL: localStorage.getItem("fluxia_api_base_url") || DEFAULT_API_BASE_URL,
   USE_MOCK_DATA: localStorage.getItem("fluxia_use_mock_data") === "true",
   TOKEN_STORAGE_KEY: "fluxia_jwt_token",
   USER_STORAGE_KEY: "fluxia_user",
