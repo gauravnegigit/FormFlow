@@ -32,5 +32,7 @@ CREATE TABLE `uploaded_files` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 ALTER TABLE `admin_invitations`
-    ADD COLUMN `invited_email` VARCHAR(255) NULL AFTER `created_by`,
+    ADD COLUMN `invited_email` VARCHAR(255) NULL AFTER `created_by`;
+
+ALTER TABLE `admin_invitations`
     ADD CONSTRAINT `uk_admin_invitations_invited_email` UNIQUE (`invited_email`);
