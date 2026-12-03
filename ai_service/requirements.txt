@@ -12,3 +12,4 @@ pytesseract
 Pillow
 python-docx
 pytest
+gunicorn
