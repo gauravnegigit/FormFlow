@@ -28,7 +28,7 @@ from form_generator import (
 )
 from report_generator import generate_report
 from schemas import CamelModel, to_json
-from workflow_router import generate_workflow, route_submission
+from workflow_router import generate_workflow
 
 logger = logging.getLogger("formflow.ai_service")
 
@@ -199,18 +199,6 @@ def detect_duplicates(
         threshold=req.threshold,
     )
     return {"matches": [m.model_dump(mode="json") for m in matches]}
-
-
-@app.post("/ai/route-submission")
-def route(
-    req: RouteSubmissionRequest,
-    _auth: None = Depends(require_api_key),
-) -> dict[str, Any]:
-    try:
-        return route_submission(**req.model_dump())
-    except Exception as ex:
-        _raise_http_for_ai_error(ex)
-
 
 @app.post("/ai/generate-workflow")
 def gen_workflow(
