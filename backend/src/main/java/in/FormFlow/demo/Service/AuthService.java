@@ -80,8 +80,16 @@ public class AuthService {
             );
         }
 
-        // 4. Reject duplicate emails without consuming the invitation
+        // 4. Reject mismatched email if invitation was bound to a specific email, and reject duplicate emails
         String email = request.email().trim().toLowerCase();
+        String invitedEmail = invitation.getInvitedEmail();
+        if (invitedEmail != null && !invitedEmail.isBlank()
+                && !invitedEmail.trim().equalsIgnoreCase(email)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "This invitation was issued for a different email address"
+            );
+        }
         if (userRepository.existsByEmail(email)) {
             throw new DuplicateEmailException("Email already registered");
         }
