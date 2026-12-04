@@ -2,11 +2,9 @@ package in.FormFlow.demo.Repository;
 
 import in.FormFlow.demo.Entity.WorkflowTask;
 import in.FormFlow.demo.enums.WorkflowTaskStatus;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -49,7 +47,6 @@ public interface WorkflowTaskRepository extends JpaRepository<WorkflowTask, UUID
             @Param("orgId") UUID orgId
     );
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             SELECT t FROM WorkflowTask t
               JOIN FETCH t.workflowInstance wi

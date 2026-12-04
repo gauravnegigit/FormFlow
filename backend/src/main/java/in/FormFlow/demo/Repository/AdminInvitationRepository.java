@@ -1,9 +1,7 @@
 package in.FormFlow.demo.Repository;
 
 import in.FormFlow.demo.Entity.AdminInvitation;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,7 +18,6 @@ public interface AdminInvitationRepository extends JpaRepository<AdminInvitation
 
     boolean existsByInvitedEmailIgnoreCase(String invitedEmail);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM AdminInvitation a JOIN FETCH a.organization WHERE a.tokenHash = :tokenHash")
     Optional<AdminInvitation> findForUpdateByTokenHash(@Param("tokenHash") String tokenHash);
 
