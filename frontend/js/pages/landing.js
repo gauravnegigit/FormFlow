@@ -6,8 +6,8 @@ function renderLandingPage() {
   const faqs = [
     { q: 'How does the AI form generator work?', a: 'Type a plain-English prompt like "Scholarship form with scorecard upload" and Fluxia generates a backend-compatible schema preview inside the Form Builder. Review or tweak fields, then click Save Draft or Publish Form.' },
     { q: 'What happens when a respondent uploads a document?', a: 'Our OCR Document Verifier extracts fields from PDFs or images, compares them against the form answers, flags mismatches or blurry scans, and calculates a confidence score for reviewers.' },
-    { q: 'Do applicants need an account to submit or track applications?', a: 'No! In Live Mode, open the Applicant Portal (#/portal) or any published link (#/f/:slug) to submit without logging in, save your Tracking ID, and check live review progress on #/track.' },
-    { q: 'What is the difference between Live Mode and Sandbox Demo Mode?', a: 'Live Mode connects strictly to Spring Boot (localhost:8080) and MySQL. Sandbox Demo Mode is an isolated Admin & Super Admin preview bannered at the top so simulated records never mix with real database submissions.' }
+    { q: 'Do applicants need an account to submit or track applications?', a: 'No! Open the Applicant Portal or any published form link to submit without logging in, receive your Tracking ID by email, and check live review progress anytime.' },
+    { q: 'How does AI duplicate detection protect submissions?', a: 'FormFlow checks submitted identifier fields, fuzzy text similarity, and uploaded document hashes (SHA-256) against previous applications so reviewers immediately spot duplicate entries.' }
   ];
 
   return `
@@ -115,15 +115,8 @@ function renderLandingPage() {
               </div>
             </div>
 
-            <!-- Right Flank (Verified Architecture Specs) -->
-            <div class="lg:col-span-3 text-left lg:text-right order-3 pb-4">
-              <div class="inline-flex flex-wrap lg:justify-end gap-1.5 mb-2">
-                <span class="px-2.5 py-1 rounded-full bg-[#D7F542] border-2 border-[#111] text-[11px] font-bold">Spring Boot 4.2</span>
-                <span class="px-2.5 py-1 rounded-full bg-[#8FE3FF] border-2 border-[#111] text-[11px] font-bold">FastAPI AI</span>
-              </div>
-              <div class="text-xs font-bold text-[#111] mt-1">11 Backend Field Types</div>
-              <div class="text-[11px] text-neutral-600">6 Verified AI Endpoints · JWT Auth</div>
-            </div>
+            <!-- Right Flank Spacer (keeps hero arch centered) -->
+            <div class="lg:col-span-3 order-3 hidden lg:block"></div>
           </div>
         </div>
       </section>
@@ -154,19 +147,6 @@ function renderLandingPage() {
           </div>
         </div>
       </div>
-
-      <!-- VERIFIED STACK STRIP -->
-      <section class="w-full px-5 sm:px-8 lg:px-12 py-6 flex flex-wrap items-center justify-center sm:justify-between gap-6 border-b-2 border-dashed border-[#111]/15">
-        <span class="text-[11px] font-bold uppercase tracking-widest text-neutral-500">Verified Backend &amp; AI Stack</span>
-        <div class="flex flex-wrap items-center justify-center gap-6 sm:gap-9 font-display font-bold text-base text-[#111]/80">
-          <span>Spring Boot 4.2</span>
-          <span>Java 21 + MySQL</span>
-          <span>JJWT 0.12.6</span>
-          <span>FastAPI</span>
-          <span>LangChain + Groq</span>
-          <span>PyMuPDF + Tesseract</span>
-        </div>
-      </section>
 
       <!-- Feature cards -->
       <section class="px-5 sm:px-8 lg:px-12 py-14 w-full">
@@ -224,7 +204,7 @@ function renderLandingPage() {
           <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-8 relative">
             ${[
               { step: 'Step 1', title: 'Generate or Build', desc: 'Prompt Fluxia AI or drag fields into place with live conditional rules.', dot: '#D7F542' },
-              { step: 'Step 2', title: 'Share Public Link', desc: 'Publish to /f/:slug. Respondents submit mobile-first and get a tracking ID.', dot: '#FF4FA3' },
+              { step: 'Step 2', title: 'Share Public Link', desc: 'Publish your form with a clean shareable link. Applicants submit on any device and receive an instant Tracking ID by email.', dot: '#FF4FA3' },
               { step: 'Step 3', title: 'AI Verify & Route', desc: 'OCR checks uploaded files, flags duplicates, and routes to the right reviewer.', dot: '#8FE3FF' },
               { step: 'Step 4', title: 'Approve or Reject', desc: 'Reviewers inspect OCR mismatches and duplicates, then Approve or Reject with a reason.', dot: '#FFD166' }
             ].map(s => `
@@ -303,10 +283,10 @@ function renderLandingPage() {
             <div class="text-xs font-bold uppercase tracking-widest text-neutral-500 mb-2">● FAQ</div>
             <h2 class="text-4xl font-bold mb-4">Questions? <span class="highlight-pill">Good.</span></h2>
             <div class="neo-card bg-[#8FE3FF] p-5 mt-6">
-              <div class="font-bold text-base mb-1">Want to preview the Admin Sandbox?</div>
-              <p class="text-sm text-neutral-800 mb-4">Use Sandbox Demo to explore Admin &amp; Super Admin builders offline without writing to MySQL, or open the Help Guide.</p>
+              <div class="font-bold text-base mb-1">Ready to submit or track an application?</div>
+              <p class="text-sm text-neutral-800 mb-4">Browse published forms in the Applicant Portal, track an existing submission, or sign in to manage workflows.</p>
               <div class="flex flex-wrap gap-2">
-                <button data-switch-role="ADMIN" class="neo-pill bg-[#111] text-white px-4 py-2 text-xs font-bold">Open Admin Sandbox →</button>
+                <button data-nav="#/portal" class="neo-pill bg-[#111] text-white px-4 py-2 text-xs font-bold">Open Applicant Portal →</button>
                 <button data-nav="#/help" class="neo-pill bg-white text-[#111] px-4 py-2 text-xs font-bold">Help &amp; Guide ?</button>
               </div>
             </div>

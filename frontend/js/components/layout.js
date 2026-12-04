@@ -25,21 +25,15 @@ function renderDemoBanner() {
   `;
 }
 
+function formatRoleLabel(role) {
+  return String(role || '').replace(/_/g, ' ');
+}
+
 function renderRoleDock() {
   const dock = document.getElementById('role-dock');
   if (!dock) return;
   if (isLiveMode()) {
-    const hostLabel = window.FLUXIA_API ? window.FLUXIA_API.config.API_BASE_URL.replace(/^https?:\/\//, '') : 'localhost:8080';
-    dock.innerHTML = `
-      <div class="bg-white border-2 border-[#111] rounded-full px-3 py-1.5 flex items-center gap-2 flex-wrap" style="box-shadow: 4px 4px 0 #111;">
-        <span class="w-2.5 h-2.5 rounded-full bg-[#D7F542] border border-[#111]"></span>
-        <span class="text-xs font-bold">Live (${esc(hostLabel)})</span>
-        <button data-nav="#/portal" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#8FE3FF] border border-[#111] hover:bg-[#D7F542]">Portal</button>
-        <button data-nav="#/help" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white border border-[#111] hover:bg-[#D7F542]">?</button>
-        ${state.user ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#111] text-[#D7F542]">${esc(state.user.role)}</span>` : `<button data-nav="#/auth" class="text-xs font-bold underline">Admin Sign In</button>`}
-        <button id="enable-demo-mode-btn" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FDF7F4] border border-[#111] hover:bg-[#FFD166]">Sandbox Demo</button>
-      </div>
-    `;
+    dock.innerHTML = '';
     return;
   }
   const current = state.user && state.user.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN';
@@ -166,7 +160,7 @@ function renderAppShell(activeKey, innerHtml) {
       <div>
         <button data-nav="#/" class="w-full bg-[#111] text-white px-4 py-3 rounded-2xl border-2 border-[#111] font-display font-bold text-xl flex items-center justify-between mb-6" style="box-shadow: 3px 3px 0 #FF4FA3;">
           <span>fluxia<span class="text-[#D7F542]">.</span></span>
-          <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#D7F542] text-[#111] font-bold">${esc(state.user.role)}</span>
+          <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#D7F542] text-[#111] font-bold">${esc(formatRoleLabel(state.user.role))}</span>
         </button>
 
         <div class="space-y-1.5">
@@ -190,7 +184,7 @@ function renderAppShell(activeKey, innerHtml) {
         <div class="bg-[#FFD6E8] border-2 border-[#111] rounded-2xl p-3.5" style="box-shadow: 3px 3px 0 #111;">
           ${live ? `
             <div class="text-xs font-bold uppercase tracking-wider mb-1">Public Links & Guide</div>
-            <p class="text-xs text-neutral-800 leading-relaxed mb-2.5">${firstPublished ? 'Test your live published form or open the Applicant Portal.' : 'Publish a form to unlock live #/f/:slug sharing links.'}</p>
+            <p class="text-xs text-neutral-800 leading-relaxed mb-2.5">${firstPublished ? 'Test your live published form or open the Applicant Portal.' : 'Publish a form to generate a shareable applicant link.'}</p>
             <button data-nav="${firstPublished ? `#/f/${esc(firstPublished.slug)}` : '#/portal'}" class="w-full bg-white border-2 border-[#111] rounded-xl py-1.5 text-xs font-bold hover:bg-[#D7F542] transition-colors">
               ${firstPublished ? 'Open Published Form →' : 'Open Applicant Portal →'}
             </button>
